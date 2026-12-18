@@ -1,0 +1,2 @@
+# Record data never goes into git (proto-hive data must not leave this host).
+data/
