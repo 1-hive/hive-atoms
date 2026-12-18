@@ -1,0 +1,194 @@
+{
+  "schema": "hive-atoms.map/1",
+  "spec": "1.0.0",
+  "profiles": ["core", "1-hive", "proto-hive"],
+  "comment": "What the schemas cannot say (SPEC-atoms.md section 6). Fields are <entity>.<path> (state) or <event type>.<path> (log); [] marks a list element. A string field not listed here, and not typed by its schema, is prose: withheld below level all.",
+  "entities": {
+    "actors": "actor",
+    "projects": "project",
+    "tasks": "task",
+    "exceptions": "exception",
+    "goals": "goal",
+    "proposals": "proposal"
+  },
+  "state": {
+    "ids": {
+      "actor": [
+        "task.owner", "task.assigned_reviewer", "task.created_by", "task.current_result.author",
+        "task.latest_review.reviewer", "task.ext.escalation.by", "task.ext.last_note.by",
+        "exception.requester", "exception.advice[].actor", "exception.decided_by",
+        "goal.proposed_by", "goal.escalation.by",
+        "proposal.proposer", "proposal.decided_by"
+      ],
+      "commit": ["hive.gateway.source_commit"],
+      "goal": ["task.goal"],
+      "hive": ["hive.hive"],
+      "mode": ["pin.mode"],
+      "profile": ["hive.profile"],
+      "project": ["task.project", "goal.project"],
+      "repo": ["task.ext.repos[]", "pin.repository"],
+      "task": ["task.ext.reviews_task", "exception.refusal.task"],
+      "version": ["hive.gateway.version"]
+    },
+    "text": {
+      "label": [
+        "task.title", "project.title", "goal.title",
+        "actor.role", "actor.declaration.harness", "actor.declaration.model_route", "actor.declaration.sandbox"
+      ],
+      "prose": [
+        "task.block.reason", "task.ext.escalation.reason", "goal.escalation.reason",
+        "goal.objective", "goal.relevance", "goal.outcome",
+        "exception.reason", "proposal.reason"
+      ],
+      "path": ["pin.path"]
+    },
+    "types": {
+      "subject": [
+        "actor.id", "project.id", "task.id", "exception.id", "goal.id", "proposal.id"
+      ],
+      "int": [
+        "hive.head", "hive.gateway.position",
+        "actor.status_since",
+        "project.status_since",
+        "task.status_since", "task.revision", "task.last_activity.position", "task.block.position",
+        "task.current_result.position", "task.latest_review.position", "task.results_count",
+        "task.reviews_failed_count", "task.reassignments", "task.exceptions_applied", "task.violations",
+        "task.ext.lease.accept_within_seconds", "task.ext.lease.checkin_every_seconds", "task.ext.attempt",
+        "task.ext.nudges_since_activity", "task.ext.restarts", "task.ext.spent.usd_micros",
+        "task.ext.spent.tokens", "task.ext.spent.wall_clock_seconds", "task.ext.escalation.position",
+        "task.ext.notes", "task.ext.last_note.position",
+        "exception.refusal.position", "exception.status_since", "exception.advice[].position",
+        "exception.applied_event.position",
+        "goal.status_since", "goal.budget.usd_micros", "goal.budget.tokens", "goal.budget.wall_clock_seconds",
+        "goal.spent.usd_micros", "goal.spent.tokens", "goal.escalation.position", "goal.violations",
+        "proposal.status_since",
+        "pin.version"
+      ],
+      "bool": ["task.block.answered"],
+      "enum": [
+        "hive.mode",
+        "actor.class", "actor.status",
+        "project.status",
+        "task.status", "task.block.needs", "task.latest_review.verdict", "task.ext.kind",
+        "task.ext.escalation.to", "task.ext.escalation.code",
+        "exception.refusal.code", "exception.refusal.type", "exception.status", "exception.advice[].recommendation",
+        "goal.status", "goal.escalation.to", "goal.escalation.code",
+        "proposal.approver_class", "proposal.status",
+        "pin.kind"
+      ],
+      "time": [
+        "hive.gateway.since",
+        "actor.registered_at",
+        "project.opened_at",
+        "task.assigned_at", "task.last_activity.at", "task.current_result.at", "task.created_at",
+        "task.ext.last_note.at",
+        "exception.decided_at",
+        "goal.proposed_at", "goal.approved_at",
+        "proposal.submitted_at", "proposal.decided_at"
+      ],
+      "digest": [
+        "hive.registry_digest", "hive.gateway.registry_digest",
+        "actor.keys[]", "actor.revoked_keys[]",
+        "pin.commit_oid", "pin.object_oid", "pin.content_digest"
+      ],
+      "event": [
+        "task.current_result.event_id", "task.latest_review.event_id",
+        "exception.refusal.event_id", "exception.applied_event.event_id"
+      ],
+      "pin": [
+        "hive.policy", "actor.role_prompt", "task.order", "task.block.question", "task.block.answer",
+        "task.current_result.pin", "task.latest_review.review_pin", "task.ext.escalation.diagnosis",
+        "goal.goal_pin", "goal.summary", "goal.escalation.diagnosis", "proposal.rationale"
+      ],
+      "request": ["proposal.proposed"]
+    }
+  },
+  "request": {
+    "comment": "A request held in the state (a proposal's proposed request). Its data is typed as the log types <type>.<path>.",
+    "ids": {"goal": ["goal"], "idem": ["idempotency_key"], "task": ["task"]},
+    "text": {"external": ["cause.external"]},
+    "types": {
+      "int": ["basis", "expected_revision"],
+      "enum": ["type", "refs[].rel"],
+      "event": ["cause.event"],
+      "pin": ["refs[].pin"],
+      "data": ["data"]
+    }
+  },
+  "log": {
+    "comment": "Event data fields (D2 builds the log layer; D1 uses these only to type a proposal's proposed data). Enums, integers, booleans, UUIDv7 and sha256/ed25519 patterns are typed from the schemas and are not listed.",
+    "ids": {
+      "actor": [
+        "actor.declared.actor_id", "actor.key_added.actor_id", "actor.key_revoked.actor_id",
+        "actor.registered.actor_id", "actor.retired.actor_id", "gateway.rejected.by.id",
+        "hive.initialized.operator.id", "review.assigned.reviewer", "task.assigned.to", "task.reassigned.to"
+      ],
+      "att": ["route.decided.attempt", "route.drift_detected.attempt", "route.waiting.attempt"],
+      "commit": ["gateway.started.source_commit"],
+      "exception": [
+        "exception.advised.exception_id", "exception.denied.exception_id", "exception.granted.exception_id",
+        "exception.requested.exception_id", "exception.withdrawn.exception_id"
+      ],
+      "harness": ["route.decided.harness"],
+      "model": [
+        "review.recorded.ext.model", "task.blocked.ext.model", "task.reported.ext.model",
+        "task.result_posted.ext.model", "route.decided.model", "route.drift_detected.observed_models[]",
+        "route.drift_detected.pinned_model"
+      ],
+      "pool": ["route.decided.pool"],
+      "profile": ["hive.initialized.profile", "hive.policy_changed.profile"],
+      "project": ["goal.proposed.project", "project.closed.project", "project.opened.project", "task.created.project"],
+      "proposal": [
+        "proposal.approved.proposal_id", "proposal.rejected.proposal_id", "proposal.submitted.proposal_id",
+        "proposal.withdrawn.proposal_id"
+      ],
+      "repo": ["task.created.ext.repos[]"],
+      "route": ["route.canary_recorded.route_id", "route.decided.route_id", "route.drift_detected.route_id"],
+      "runtime": ["route.decided.runtime"],
+      "suite": ["route.canary_recorded.suite"],
+      "task": [
+        "route.decided.task", "route.drift_detected.task", "route.waiting.task", "task.created.ext.reviews_task"
+      ],
+      "version": ["gateway.started.version"],
+      "via": ["gateway.rejected.via"]
+    },
+    "text": {
+      "label": [
+        "actor.declared.declaration.harness", "actor.declared.declaration.model_route",
+        "actor.declared.declaration.sandbox", "actor.registered.declaration.harness",
+        "actor.registered.declaration.model_route", "actor.registered.declaration.sandbox",
+        "actor.registered.role", "goal.proposed.title", "goal.revised.title",
+        "hive.initialized.operator.declaration.harness", "hive.initialized.operator.declaration.model_route",
+        "hive.initialized.operator.declaration.sandbox", "hive.initialized.operator.role",
+        "project.opened.title", "task.created.title"
+      ],
+      "prose": [
+        "actor.key_revoked.reason", "actor.retired.reason",
+        "exception.advised.reason", "exception.denied.reason", "exception.granted.reason",
+        "exception.requested.reason", "exception.withdrawn.reason",
+        "gateway.rejected.reason",
+        "goal.abandoned.reason", "goal.accepted.note", "goal.completed.outcome", "goal.escalated.reason",
+        "goal.escalation_resolved.resolution", "goal.proposed.objective", "goal.proposed.relevance",
+        "goal.reopened.reason", "goal.revised.objective", "goal.revised.reason", "goal.revised.relevance",
+        "hive.policy_changed.reason", "hive.registry_changed.reason",
+        "project.closed.reason", "proposal.rejected.reason", "proposal.withdrawn.reason",
+        "route.canary_recorded.lesson",
+        "task.answered.note", "task.blocked.reason", "task.cancelled.reason", "task.closed.note",
+        "task.declined.reason", "task.escalated.reason", "task.escalation_resolved.resolution",
+        "task.noted.message", "task.nudged.message", "task.nudged.reason", "task.reassigned.reason",
+        "task.released.reason", "task.restarted.reason"
+      ]
+    },
+    "types": {
+      "symbol": [
+        "actor.registered.class", "gateway.rejected.by.class", "gateway.rejected.code",
+        "route.decided.effort", "route.decided.rules[]", "route.waiting.rules[]"
+      ],
+      "time": ["route.waiting.wait_until"],
+      "opaque": ["gateway.rejected.detail"],
+      "refused": ["gateway.rejected.refused"],
+      "request": ["proposal.submitted.proposed"],
+      "empty": ["goal.approved"]
+    }
+  }
+}

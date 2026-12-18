@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Run a MeTTa engine on a tree, in rootless Podman (SPEC-atoms.md section 11).
+
+The tree is mounted read-only, the container has no network and no key; files are
+concatenated (layers, then the rule library, then the query) and loaded with the
+engine's plain loader."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from .atoms import Atom, ParseError, parse_all
+
+
+@dataclass(frozen=True)
+class EngineSpec:
+    name: str
+    image: str
+    command: tuple[str, ...]
+    raw_strings: bool        # prints string contents as they are (PeTTa 1.0.4)
+
+
+PETTA_CMD = ("swipl", "--stack_limit=8g", "-q", "-s", "/opt/PeTTa/src/main.pl", "--", "/tmp/run.metta", "--silent")
+# Images and pins are D0's (d0/images/build.sh): PeTTa by tag and commit, CeTTa by commit.
+ENGINES = {
+    "cetta": EngineSpec("cetta", os.environ.get("HIVE_ATOMS_IMAGE_CETTA", "localhost/d0-cetta:a9b3a81"),
+                        ("/opt/CeTTa/cetta", "/tmp/run.metta"), False),
+    "petta-1.1.0": EngineSpec("petta-1.1.0", os.environ.get("HIVE_ATOMS_IMAGE_PETTA_110", "localhost/d0-petta:1.1.0"),
+                              PETTA_CMD, False),
+    "petta-1.0.4": EngineSpec("petta-1.0.4", os.environ.get("HIVE_ATOMS_IMAGE_PETTA_104", "localhost/d0-petta:1.0.4"),
+                              PETTA_CMD, True),
+}
+ENGINES["petta"] = ENGINES["petta-1.1.0"]
+ENGINE_NAMES = ("cetta", "petta", "petta-1.0.4", "petta-1.1.0")
+
+
+class EngineError(RuntimeError):
+    pass
+
+
+def run(tree: Path, files: list[str], query: str, engine: str = "cetta", timeout: float = 60.0) -> str:
+    """The engine's standard output for ``files`` (paths in the tree) plus ``query``."""
+    spec = ENGINES[engine]
+    tree = Path(tree).resolve()
+    for f in files:
+        if not (tree / f).is_file():
+            raise EngineError(f"{tree / f}: no such file")
+    cat = " ".join(f"'/atoms/{f}'" for f in files)
+    script = f'cat {cat} > /tmp/run.metta && printf "%s\\n" "$HIVE_ATOMS_QUERY" >> /tmp/run.metta && exec "$@"'
+    cmd = ["podman", "run", "--rm", "--network=none", "--read-only", "--tmpfs", "/tmp",
+           "-v", f"{tree}:/atoms:ro", "-e", f"HIVE_ATOMS_QUERY={query}", spec.image,
+           "sh", "-c", script, "sh", *spec.command]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        raise EngineError(f"{engine}: no answer within {timeout:g} s") from e
+    if p.returncode != 0:
+        raise EngineError(f"{engine} exited {p.returncode}: {(p.stderr or p.stdout)[-2000:]}")
+    return p.stdout
+
+
+def evaluate(tree: Path, files: list[str], query: str, engine: str = "cetta", timeout: float = 60.0) -> list[Atom]:
+    """The results printed for ``query``, parsed."""
+    out = run(tree, files, query, engine, timeout)
+    try:
+        return parse_all(out, file_strings=False, raw_strings=ENGINES[engine].raw_strings)
+    except ParseError as e:
+        raise EngineError(f"{engine}: unreadable output ({e}): {out[:2000]}") from e
+
+
+BEGIN, END = "@@hive-atoms-begin", "@@hive-atoms-end"
+
+
+def evaluate_many(root: Path, trees: list[str], files: list[str], query: str, engine: str = "cetta",
+                  timeout: float = 1800.0) -> dict[str, list[Atom] | EngineError]:
+    """One container, one engine process per tree (``root/<tree>``): for tests over many
+    positions. Each tree's results, or the error it gave."""
+    spec = ENGINES[engine]
+    root = Path(root).resolve()
+    loop = (
+        'for t in "$@"; do '
+        f'cat {" ".join(f"/atoms/$t/{f}" for f in files)} > /tmp/run.metta && '
+        'printf "%s\\n" "$HIVE_ATOMS_QUERY" >> /tmp/run.metta; '
+        f'echo "{BEGIN} $t"; {" ".join(spec.command)} > /tmp/out 2> /tmp/err; rc=$?; cat /tmp/out; '
+        f'echo; echo "{END} $t $rc"; head -c 2000 /tmp/err >&2; done'
+    )
+    cmd = ["podman", "run", "--rm", "--network=none", "--read-only", "--tmpfs", "/tmp",
+           "-v", f"{root}:/atoms:ro", "-e", f"HIVE_ATOMS_QUERY={query}", spec.image,
+           "sh", "-c", loop, "sh", *trees]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    out: dict[str, list[Atom] | EngineError] = {}
+    for chunk in p.stdout.split(BEGIN + " ")[1:]:
+        name, _, rest = chunk.partition("\n")
+        body, _, tail = rest.rpartition(f"\n{END} {name} ")
+        rc = int(tail.split()[0]) if tail.split() else -1
+        if rc != 0:
+            out[name] = EngineError(f"{engine} exited {rc} on {name}")
+            continue
+        try:
+            out[name] = parse_all(body, file_strings=False, raw_strings=spec.raw_strings)
+        except ParseError as e:
+            out[name] = EngineError(f"{engine}: unreadable output on {name} ({e}): {body[:500]}")
+    for t in trees:
+        out.setdefault(t, EngineError(f"{engine}: no output for {t}: {p.stderr[-1000:]}"))
+    return out

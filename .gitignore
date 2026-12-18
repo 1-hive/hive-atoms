@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+/build/
+/dist/
+# record data never goes into git (proto-hive data must not leave this host)
+/out/
+/d0/data/
