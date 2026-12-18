@@ -298,8 +298,8 @@ def append_log(out: Path, events: Iterable[dict], typer_of, level: str,
 # data facts like ``task.created.title`` as positioned, not position-free.
 _POSITIONED_LINE = re.compile(r"^\((\S+) (\d+)(?: |\))")
 _EV_LINE = re.compile(r"^\((ev\S*) (\d+) (\S+)\)?")
-_EV_REF_LINE = re.compile(r"^\(ev-ref (\d+) (\S+) (\S+)\)")
 _PIN_LINE = re.compile(r"^\(pin\S* (\S+)[ )]")
+_PIN_TOKEN = re.compile(r"\bpin:[0-9a-f]+\b")
 
 
 def _ev_fields(line: str) -> tuple[str, int, str] | None:
@@ -329,10 +329,10 @@ def slice_lines(lines: Iterable[str], *, task: str | None = None, goal: str | No
     positioned fact (envelope and data) within the position range; filtering by task
     or goal keeps only positions whose ``ev-task``/``ev-goal`` names it, so an event's
     data facts travel with its envelope and nothing else. A ``pin*`` fact is kept only
-    when some kept envelope's ``ev-ref`` cites its pin id (an unreferenced pin would
-    otherwise bypass every filter). ``cap`` raises if the kept facts -- positioned and
-    pin, everything the slice emits -- would exceed it (D0: PeTTa's 100,000-fact slice
-    limit)."""
+    when some kept positioned fact -- an envelope ``ev-ref`` or typed event data (SPEC
+    7.5) -- still cites its pin id (an unreferenced pin would otherwise bypass every
+    filter). ``cap`` raises if the kept facts -- positioned and pin, everything the
+    slice emits -- would exceed it (D0: PeTTa's 100,000-fact slice limit)."""
     raw = list(lines)
     wanted: set[int] | None = None
     if task is not None or goal is not None:
@@ -356,9 +356,9 @@ def slice_lines(lines: Iterable[str], *, task: str | None = None, goal: str | No
 
     cited_pins: set[str] = set()
     for line in raw:
-        m = _EV_REF_LINE.match(line)
-        if m and kept_position(int(m.group(1))):
-            cited_pins.add(m.group(3))
+        pos = _position_of(line)
+        if pos is not None and kept_position(pos):
+            cited_pins.update(_PIN_TOKEN.findall(line))
 
     out, n_facts = [], 0
     for line in raw:

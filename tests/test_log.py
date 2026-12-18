@@ -239,3 +239,23 @@ def test_slicing_by_task_and_position(tmp_path):
     assert len(full) == n_total
     with pytest.raises(ValueError):
         slice_lines(lines, cap=n_total - 1)
+
+
+def test_slicing_keeps_pins_cited_from_event_data(tmp_path):
+    """A pin can be cited from typed event data (SPEC 7.5), not only an envelope
+    ``ev-ref``; a range slice that keeps such a fact must still describe the pin."""
+    from hiveatoms.log import slice_lines
+
+    name = "1-hive/proposals"
+    tree = tree_at(tmp_path, name, last_position(name))
+    m = json.loads((tree / "manifest.json").read_text())
+    lines = []
+    for f in m["layers"]["log"]:
+        lines += (tree / f).read_text("utf-8").splitlines()
+
+    ranged = slice_lines(lines, after=16, before=17)
+    data_lines = [ln for ln in ranged if "proposal.submitted.proposed.refs.pin" in ln]
+    assert data_lines, "position 17's pin-citing data fact should be in range"
+    pin_id = data_lines[0].split()[-1].rstrip(")")
+    assert any(ln.startswith(f"(pin {pin_id})") for ln in ranged), \
+        "the cited pin's description must travel with the data fact that cites it"
