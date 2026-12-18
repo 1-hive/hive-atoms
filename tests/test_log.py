@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from hiveatoms.build import build_tree_from_export
-from hiveatoms.fixtures import fixture_path, fixtures, policy_dir, positions
+from hiveatoms.fixtures import fixture_path, fixtures, last_position, policy_dir, positions
 from hiveatoms.log import append_log, scan_log_tree
 from hiveatoms.mapping import AtomsMap, Typer
 
@@ -64,8 +64,9 @@ def test_as_of_matches_export_physically_cut_at_ten_positions(tmp_path, name, po
 
 @pytest.mark.parametrize("name", fixtures())
 def test_prefix_property(tmp_path, name):
-    """SPEC 10.2: the log layer at p is a byte prefix of the log layer at q, p < q."""
-    poss = positions(name)
+    """SPEC 10.2: the log layer at p is a byte prefix of the log layer at q, p < q, at
+    every position (order item 7), not just the ones with an expected state snapshot."""
+    poss = list(range(1, last_position(name) + 1))
     trees = [tree_at(tmp_path, name, p) for p in poss]
     blobs = [log_bytes(t) for t in trees]
     for i in range(len(poss) - 1):
@@ -173,17 +174,36 @@ def test_incremental_manifest_keeps_sealed_file_metadata(tmp_path):
 
 
 def test_slicing_by_task_and_position(tmp_path):
-    from hiveatoms.log import slice_lines
-    tree = tree_at(tmp_path, "1-hive/goal-happy-path", 24)
+    """Slicing by task or goal keeps only the positions that belong to it -- an
+    event's data facts travel with its envelope, not just its ``ev-task``/``ev-goal``
+    lines -- and the cap bounds every fact kept, not only the envelopes."""
+    from hiveatoms.log import _position_of, slice_lines
+
+    name = "1-hive/goal-happy-path"
+    tree = tree_at(tmp_path, name, last_position(name))
     m = json.loads((tree / "manifest.json").read_text())
     lines = []
     for f in m["layers"]["log"]:
         lines += (tree / f).read_text("utf-8").splitlines()
-    by_task = slice_lines(lines, task="g1-1-pool")
-    assert by_task and all("ev-task" not in ln or "task:g1-1-pool" in ln for ln in by_task
-                           if ln.startswith("(ev-task"))
+
+    # t1 and rt1 are real tasks of this fixture (task.created at 13 and 18); their
+    # positions are 13-17, 20, 22, 26 (t1) and 18-19, 21, 23-25 (rt1).
+    by_task = slice_lines(lines, task="t1")
+    want_t1 = {13, 14, 15, 16, 17, 20, 22, 26}
+    kept_positions = {_position_of(ln) for ln in by_task if _position_of(ln) is not None}
+    assert kept_positions == want_t1, f"slice by task kept {kept_positions}, want {want_t1}"
+
+    by_goal = slice_lines(lines, goal="g1")
+    want_g1 = {11, 12, 13, 18, 27, 28}
+    kept_positions = {_position_of(ln) for ln in by_goal if _position_of(ln) is not None}
+    assert kept_positions == want_g1, f"slice by goal kept {kept_positions}, want {want_g1}"
+
     ranged = slice_lines(lines, after=5, before=10)
-    positions_kept = {int(ln.split(" ")[1]) for ln in ranged if ln.startswith("(ev ")}
+    positions_kept = {_position_of(ln) for ln in ranged if _position_of(ln) is not None}
     assert positions_kept and min(positions_kept) > 5 and max(positions_kept) <= 10
+
+    n_positioned = sum(1 for ln in lines if _position_of(ln) is not None)
+    full = slice_lines(lines, cap=n_positioned)
+    assert sum(1 for ln in full if _position_of(ln) is not None) == n_positioned
     with pytest.raises(ValueError):
-        slice_lines(lines, cap=1)
+        slice_lines(lines, cap=n_positioned - 1)

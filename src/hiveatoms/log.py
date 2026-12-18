@@ -292,6 +292,11 @@ def append_log(out: Path, events: Iterable[dict], typer_of, level: str,
 
 
 # --------------------------------------------------------------------------- slicing
+# Every envelope and data fact's second token is its event position (an int); a
+# ``pin*`` fact has no position (its first arg is the pin id, a symbol) and is
+# position-free. Matching any predicate (not just ``ev*``) is what makes this see
+# data facts like ``task.created.title`` as positioned, not position-free.
+_POSITIONED_LINE = re.compile(r"^\((\S+) (\d+)(?: |\))")
 _EV_LINE = re.compile(r"^\((ev\S*) (\d+) (\S+)\)?")
 
 
@@ -302,13 +307,22 @@ def _ev_fields(line: str) -> tuple[str, int, str] | None:
     return (m.group(1), int(m.group(2)), m.group(3)) if m else None
 
 
+def _position_of(line: str) -> int | None:
+    """The position of any positioned fact line (envelope or data); ``None`` for a
+    ``pin*`` line (position-free)."""
+    m = _POSITIONED_LINE.match(line)
+    return int(m.group(2)) if m else None
+
+
 def slice_lines(lines: Iterable[str], *, task: str | None = None, goal: str | None = None,
                 after: int | None = None, before: int | None = None, cap: int | None = None) -> list[str]:
     """A line filter over position-sorted log text (SPEC 13, plan 2.3): keep ``pin*``
-    lines (an engine ignores an unused one) and ``ev*`` lines within the position range;
-    filtering by task or goal keeps only positions whose ``ev-task``/``ev-goal`` names
-    it. ``cap`` raises if the kept ``ev*`` facts would exceed it (D0: PeTTa's
-    100,000-fact slice limit)."""
+    lines (an engine ignores an unused one) and every positioned fact (envelope and
+    data) within the position range; filtering by task or goal keeps only positions
+    whose ``ev-task``/``ev-goal`` names it, so an event's data facts travel with its
+    envelope and nothing else. ``cap`` raises if the kept facts (envelope and data,
+    everything but the position-free pins) would exceed it (D0: PeTTa's 100,000-fact
+    slice limit)."""
     raw = list(lines)
     wanted: set[int] | None = None
     if task is not None or goal is not None:
@@ -322,13 +336,12 @@ def slice_lines(lines: Iterable[str], *, task: str | None = None, goal: str | No
             if (pred == "ev-task" and val.rstrip(")") == want_task) or \
                (pred == "ev-goal" and val.rstrip(")") == want_goal):
                 wanted.add(pos)
-    out, n_ev = [], 0
+    out, n_facts = [], 0
     for line in raw:
-        f = _ev_fields(line)
-        if f is None:
+        pos = _position_of(line)
+        if pos is None:
             out.append(line)  # a pin* line: position-free, keep (an unused one is inert)
             continue
-        _, pos, _ = f
         if after is not None and pos <= after:
             continue
         if before is not None and pos > before:
@@ -336,7 +349,7 @@ def slice_lines(lines: Iterable[str], *, task: str | None = None, goal: str | No
         if wanted is not None and pos not in wanted:
             continue
         out.append(line)
-        n_ev += 1
-    if cap is not None and n_ev > cap:
-        raise ValueError(f"slice has {n_ev} facts, over the cap of {cap}")
+        n_facts += 1
+    if cap is not None and n_facts > cap:
+        raise ValueError(f"slice has {n_facts} facts, over the cap of {cap}")
     return out
