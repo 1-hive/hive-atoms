@@ -1,0 +1,62 @@
+{
+  "atoms_map": "sha256:caa6cc3889fa26f19c827e628efef4c1f3dd815ee4d63aa462fbb4b516c23835",
+  "builder": {
+    "hiveatoms": "0.1.0",
+    "hiverecord": "1.7.0"
+  },
+  "facts": {
+    "state": 261
+  },
+  "files": {
+    "lib/hive.metta": {
+      "bytes": 2137,
+      "digest": "sha256:5f0ab0eddd8dc5e09a91b1950e4732ae6e0592a0c9de726876d8aa5b5836bb77",
+      "lines": 20
+    },
+    "state/head.metta": {
+      "bytes": 11433,
+      "digest": "sha256:6ff2a5d2dbd6d762ffb547a9f5265c78221f15d6d20745531b33926c98830f6f",
+      "lines": 261
+    }
+  },
+  "generation": null,
+  "head": 27,
+  "hive": "fixture",
+  "layers": {
+    "derived": [],
+    "log": [],
+    "mem": [],
+    "side": [],
+    "state": [
+      "state/head.metta"
+    ]
+  },
+  "lib": [
+    "lib/hive.metta"
+  ],
+  "policies_seen": [
+    {
+      "pin": "pin:f2c1202b8ded53b3",
+      "position": 1
+    }
+  ],
+  "policy": {
+    "commit_oid": "sha1:448ba145ab320e3ca6967dccc2ef3c4fd101aa10",
+    "content_digest": "sha256:401d1a2208c4614752ee227bb227c3d65906a3b4da239e1022531db5fa38326c",
+    "kind": "tree",
+    "object_oid": "sha1:16425dd7bdd454183c1c0023b0689f89cbc9858d",
+    "path": "policy",
+    "repository": "fixture",
+    "version": 1
+  },
+  "profile": "1-hive",
+  "schema": "hive-atoms.manifest/1",
+  "source": {
+    "events": 27,
+    "from": "export",
+    "log_digest": "sha256:74bd84f2b8e2690fa8a72080e13e5242603e0f7daf6b6dacc599b92b30a390ac"
+  },
+  "spec": "1.0.0",
+  "text_level": "all",
+  "typing_policy": "sha256:401d1a2208c4614752ee227bb227c3d65906a3b4da239e1022531db5fa38326c"
+}
