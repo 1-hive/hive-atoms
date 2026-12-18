@@ -108,6 +108,31 @@ def test_rebuilding_same_output_does_not_duplicate_feed(tmp_path):
     assert (out / "feed/events.jsonl").read_bytes() == before
 
 
+def test_idle_incremental_update_keeps_feed_in_manifest(tmp_path):
+    """An incremental update with no new events (an idle ``tail_once``) must not drop
+    ``feed/events.jsonl`` from ``manifest.files``: the file is still on disk and SPEC
+    5.3 gives every tree file an entry, so a rebuild-from-scratch digest check and
+    ``hive-atoms check`` must still be able to verify it."""
+    from hiveatoms.build import build, from_export
+
+    name = "1-hive/goal-happy-path"
+    out = tree_at(tmp_path, name, last_position(name))
+    m = json.loads((out / "manifest.json").read_text())
+    assert "feed/events.jsonl" in m["files"]
+    feed_before = (out / "feed/events.jsonl").read_bytes()
+
+    resume = scan_log_tree(out)
+    log_result = append_log(out, [], lambda ev: None, "all", resume=resume)
+    assert log_result["feed"] == []  # no new events: the idle path this guards
+    src = from_export(str(fixture_path(name) / "log.jsonl"), [str(policy_dir())], at=last_position(name))
+    build(src, out, level="all", log=log_result)
+
+    m2 = json.loads((out / "manifest.json").read_text())
+    assert "feed/events.jsonl" in m2["files"]
+    assert (out / "feed/events.jsonl").read_bytes() == feed_before
+    assert m2["files"]["feed/events.jsonl"] == m["files"]["feed/events.jsonl"]
+
+
 def test_segments_seal_at_a_thousand_and_are_never_rewritten(tmp_path):
     amap = AtomsMap()
     typer = Typer(amap, None)
@@ -176,8 +201,9 @@ def test_incremental_manifest_keeps_sealed_file_metadata(tmp_path):
 def test_slicing_by_task_and_position(tmp_path):
     """Slicing by task or goal keeps only the positions that belong to it -- an
     event's data facts travel with its envelope, not just its ``ev-task``/``ev-goal``
-    lines -- and the cap bounds every fact kept, not only the envelopes."""
-    from hiveatoms.log import _position_of, slice_lines
+    lines -- a pin is kept only when a kept event's ``ev-ref`` still cites it, and the
+    cap bounds every fact kept, pins included, not only the positioned facts."""
+    from hiveatoms.log import _pin_id_of, _position_of, slice_lines
 
     name = "1-hive/goal-happy-path"
     tree = tree_at(tmp_path, name, last_position(name))
@@ -192,6 +218,11 @@ def test_slicing_by_task_and_position(tmp_path):
     want_t1 = {13, 14, 15, 16, 17, 20, 22, 26}
     kept_positions = {_position_of(ln) for ln in by_task if _position_of(ln) is not None}
     assert kept_positions == want_t1, f"slice by task kept {kept_positions}, want {want_t1}"
+    # task t1's kept events (16, 17, 20, 22 report/result/review/review refs) cite pins;
+    # every kept pin fact must describe one of those, and none of some other task's.
+    kept_pin_ids = {_pin_id_of(ln) for ln in by_task if _pin_id_of(ln) is not None}
+    all_pin_ids = {_pin_id_of(ln) for ln in lines if _pin_id_of(ln) is not None}
+    assert kept_pin_ids and kept_pin_ids < all_pin_ids
 
     by_goal = slice_lines(lines, goal="g1")
     want_g1 = {11, 12, 13, 18, 27, 28}
@@ -202,8 +233,9 @@ def test_slicing_by_task_and_position(tmp_path):
     positions_kept = {_position_of(ln) for ln in ranged if _position_of(ln) is not None}
     assert positions_kept and min(positions_kept) > 5 and max(positions_kept) <= 10
 
-    n_positioned = sum(1 for ln in lines if _position_of(ln) is not None)
-    full = slice_lines(lines, cap=n_positioned)
-    assert sum(1 for ln in full if _position_of(ln) is not None) == n_positioned
+    n_total = len(slice_lines(lines))  # every positioned fact, plus every cited pin fact
+    assert n_total == len(lines)  # an unfiltered slice keeps everything: no pin is uncited
+    full = slice_lines(lines, cap=n_total)
+    assert len(full) == n_total
     with pytest.raises(ValueError):
-        slice_lines(lines, cap=n_positioned - 1)
+        slice_lines(lines, cap=n_total - 1)

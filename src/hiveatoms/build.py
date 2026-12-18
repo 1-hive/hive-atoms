@@ -233,14 +233,19 @@ def build(src: Source, out: str | Path, *, level: str = "none", amap: AtomsMap |
             files[name] = _file_entry(data)
         log_layers = log["layers"]
         log_facts = log["facts"]
+        feed_path = out / "feed" / "events.jsonl"
         if log.get("feed"):
-            feed_path = out / "feed" / "events.jsonl"
             prior = feed_path.read_bytes() if log.get("append_feed") and feed_path.is_file() else b""
             new = b"".join((json.dumps(e, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
                            for e in log["feed"])
             feed_bytes = prior + new
             _write(feed_path, feed_bytes)
             files["feed/events.jsonl"] = _file_entry(feed_bytes)
+        elif feed_path.is_file():
+            # An idle incremental update (no new events): the feed from an earlier
+            # build is still part of the tree and must stay in the manifest, read
+            # back rather than rewritten (SPEC 5.3: every file has an entry).
+            files["feed/events.jsonl"] = _file_entry(feed_path.read_bytes())
     hive = src.state.get("hive") or {}
     manifest = {
         "schema": MANIFEST_SCHEMA,
