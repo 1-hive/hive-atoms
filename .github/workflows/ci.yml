@@ -1,0 +1,25 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: hive-atoms
+      # The record's own fold, client and fixtures: a hive-record checkout beside this one.
+      - uses: actions/checkout@v7
+        with:
+          repository: 1-hive/hive-record
+          ref: v1.7.0
+          path: hive-record
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: git identity (hive-record's fixture repository is built with git)
+        run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      - name: ci.sh (rootless podman is on the runner image)
+        working-directory: hive-atoms
+        run: ./ci.sh
