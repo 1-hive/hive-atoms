@@ -1,0 +1,47 @@
+# D1 decisions
+
+Choices made while building D1 where the plan (`r3-plan-fable-2026-12-17.md`) was silent or ambiguous, or where D0 (`d0/RESULT.md`) overrode it. Each is reflected in `SPEC-atoms.md`. **Bold** items are the ones Andy should look at.
+
+## Taken from D0 (D0 wins over the plan)
+
+1. Ids are prefixed symbols (`task:g1-1-pool`), one predicate per field.
+2. CeTTa `a9b3a81` is the CLI's default engine; PeTTa 1.1.0 and 1.0.4 are the consumer-conformance engines. `--engine petta` means 1.1.0.
+3. Strings never contain `\"`: `"` is written as `'`. I re-checked in D1 that no other escape for `"` (`"`, `\x22\`) reads the same on all three engines, so the rule stays lossy.
+4. Every id token must match `[A-Za-z0-9._:/@+-]+`, else the value is text (class `prose`); `declaration.harness` is a label, not an id.
+5. `empty` is in the portable subset; each line is one balanced form with no `;` outside strings (checked by `hive-atoms check` and at build time).
+6. D0's container images and Containerfiles are reused (`images.sh` builds the three from `d0/images/`).
+
+## The state encoding
+
+7. **The state layer is lossless, so agreement can be exact.** Nulls are written (`(task.owner task:t1 null)`), as are empty objects and lists (`empty-map`, `empty-list`). List elements carry their index as an argument after the subject. "Has no value" is then either a `null` match or a negative test with `collapse`.
+8. Each entity has an existence fact, `(task task:t1)`; its `id` field is not written (it is the subject). The hive's own facts have no subject (`(hive.head 3571)`), as in the plan's example.
+9. **Times are integer microseconds since the epoch**, not seconds as in the plan's examples: seconds would lose the record's microseconds and break exact agreement. A time that doesn't round-trip stays text.
+10. Event ids in the state are `event:<uuid>`: every one has a sibling `position` field already. The log layer (D2) resolves event ids to positions, as the plan says.
+11. Pins are `pin:` + 16 hex digits of the SHA-256 of the pin's canonical JSON (the plan's example looked like a commit prefix, which would collide for two files of one commit). Each distinct pin is described once per layer, `(pin.<field> pin:X …)`.
+12. A proposal's `proposed` request is typed by the map's `request` section, and its `data` by the log types of the proposed event type.
+
+## Text and privacy
+
+13. **Withheld text is one value, `(withheld <scheme> h:<16 hex> <length>)`**, in place of the text (D0 used two facts). The hash is over the original text, unkeyed; the length is in code points; `<scheme>` keeps a `cause.external` URI scheme (plan §2.7). **Unkeyed hashes of short titles can be guessed**: SPEC §16 asks whether Ben wants a keyed hash.
+14. **Pin paths are a text class (`path`), withheld at level `none`**: proto-hive paths carry task names and dates. Agents can still follow a pin by object id. Shown at `labels` and `all`.
+15. **The CLI's default text level is `none`**, so a tree built without a choice holds no text. 1-hive passes `--text-level all`.
+16. The level-`none` test is stronger than the plan's: the state layer holds no string at all (not only none longer than an id).
+
+## The map and typing
+
+17. `atoms-map.json` has four parts: `entities` (collection → kind), `state` (the fold state has no schema, so the map types all of it), `request`, and `log` (only what the event schemas can't type, for all three profiles). Each part groups ids by kind, text by class, and other types.
+18. Event data is typed by the map, then by the schema of the policy in force: the fold's own policy for `--from-export`; for `--live`, the hive-record checkout's tree unless `--policy` or `--registry` is given. In D1 this matters only for a proposal's proposed data. The manifest records the digest used (`typing_policy`).
+19. The coverage test checks the policy trees of all three profiles (event data and entity collections) and every field of every fixture state, the live state and (locally) the proto-hive state. It also reports stale map entries; there are none.
+
+## The board
+
+20. `!(board)` returns one collapsed list of rows; MeTTa decides which goals and tasks are open and every mark. Ordering, padding, the 50-character title cut and stripping id prefixes are done by `hive-atoms board` in Python, because the portable subset has no ordering or string operations. A withheld title shows as `[h:<hash>/<length>]`.
+21. Engine output is read as bytes (a carriage return in a title must survive) and parsed knowing strings hold no `"`: PeTTa 1.0.4 prints string contents raw; PeTTa 1.1.0 and CeTTa double backslashes.
+
+## Packaging, goldens, seat
+
+22. hive-record is a path dependency (`../hive-record`, editable), as hive-bridge and hive-runtime use it; the GitHub workflow checks hive-record v1.7.0 out beside this repository.
+23. Goldens hold the manifest and the state layer at level `all` (fixtures hold no private text). The library is not copied into each; the manifest names its digest. They live here for now; hive-record's `fixtures/build.py` is unchanged.
+24. `--registry` materializes pinned policy trees offline into a private cache (`~/.cache/hive-atoms`), never into the shared hivepin cache.
+25. **The seat demo uses `hive scratch`** (hiverecord's `scratch.up`): a new Postgres container on tmpfs with its own random port and password and a label; it never connects to 1-hive's database (`1hive-pg`). It is removed by name (never `down --all`, which would also remove other scratch hives) and the demo checks it is gone. The demo runs the gateway in its own process on loopback, replays `1-hive/goal-happy-path` through the HTTP API (log byte-identical to the fixture), registers the projector as actor `atoms`, class `instrument`, with a fresh key (on the scratch record only), and checks every snapshot position on PeTTa 1.0.4 and 1.1.0.
+26. Beyond the acceptance list: the board is also checked at every position of every fixture (662) on CeTTa, with titles built to stress strings on all three engines, and on the two real exports in `d0/data/` (proto-hive at level `none` only).
