@@ -45,3 +45,43 @@ Choices made while building D1 where the plan (`r3-plan-fable-2026-12-17.md`) wa
 24. `--registry` materializes pinned policy trees offline into a private cache (`~/.cache/hive-atoms`), never into the shared hivepin cache.
 25. **The seat demo uses `hive scratch`** (hiverecord's `scratch.up`): a new Postgres container on tmpfs with its own random port and password and a label; it never connects to 1-hive's database (`1hive-pg`). It is removed by name (never `down --all`, which would also remove other scratch hives) and the demo checks it is gone. The demo runs the gateway in its own process on loopback, replays `1-hive/goal-happy-path` through the HTTP API (log byte-identical to the fixture), registers the projector as actor `atoms`, class `instrument`, with a fresh key (on the scratch record only), and checks every snapshot position on PeTTa 1.0.4 and 1.1.0.
 26. Beyond the acceptance list: the board is also checked at every position of every fixture (662) on CeTTa, with titles built to stress strings on all three engines, and on the two real exports in `d0/data/` (proto-hive at level `none` only).
+
+## D3: queries and derived evidence
+
+27. **Attempts are unique router attempt ids, not route decisions.** Repeat decisions
+    use the latest route attributes, while the span starts at the first decision.
+    Spans end at the next attempt of the same task and role. Outcome is the latest
+    observed relevant event; costs sum reported extensions in that span. Legacy
+    work without a route decision does not acquire a synthetic attempt. Unknown
+    id shapes get an unknown role. See SPEC §14.1 for exact event/dimension rules.
+28. **First pass means the first review of the first result.** The denominator is
+    tasks whose first result has a review, month is that review's UTC month, and
+    needs_information counts as False. `first-pass-by` returns True and False so
+    callers can calculate a rate. `first-passes` is the all-month form.
+29. **Accepted means task.closed.** A passed review is a separate standing. Every
+    standing has its triggering position; `standing-now` is the latest one.
+    These are log observations, not a second fold or a legality decision.
+30. Event `ext.model` wins for author/reviewer attribution, then the routing decision
+    in force at that event's position, then `unknown`. No actor-name guesses and no
+    future decision leaking into past results. Model families are explicit side
+    metadata, source-tagged and digested; they never establish authority.
+31. `unauthorised-approvals` is a missing-cause audit, not a verdict. It checks
+    goal approval/acceptance, proposal approval and exception grant. External-only
+    links remain candidates. A cause event suppresses a row but proves no authority.
+32. Canary freshness means any recorded canary after the last table pin, regardless
+    of verdict; `route.canary-status` supplies the verdict. With no pin there is no
+    baseline, hence no lapsed row. Lease candidates are owned assigned/in_progress
+    tasks, using assigned_at/check-in activity respectively, and strict lateness.
+33. `query` wraps one expression in collapse; Python orders and formats rows and
+    handles counts/sums outside MeTTa. `ask` uses explicit required layers. Missing
+    history produces an error. Log slicing leaves state/derived layers whole and
+    does not infer goal membership from task state. As-of queries select complete
+    prebuilt snapshots; D2 supplies their builder and production log facts.
+34. The skill is shipped in `skills/hive-atoms/` and the wheel. Registering it through
+    hive-skills and mounting trees in runtime task containers need their own allowed
+    repository scope; this order permits changes only to hive-atoms. The report
+    names those integration steps for the operator rather than modifying R4/runtime.
+35. `HIVE_ATOMS_LOCAL_ONLY=1 ./ci.sh` runs installed engines without building images
+    or starting a scratch seat. The default full CI remains unchanged in intent;
+    the operator must run it with both PeTTa versions before merging. Native CeTTa
+    now participates in the existing board tests as well as D3 tests.

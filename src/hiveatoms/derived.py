@@ -267,15 +267,22 @@ class Deriver:
         m = ((r["data"].get("ext") or {}).get("model"))
         if not isinstance(m, str):
             a = self.attempt_at(r["task"], WORKER, r["position"])
-            m = a.decision["data"].get("model") if a else None
+            m = self.decision_model(a, r["position"])
         return self.model(m)
 
     def reviewer_model(self, v: dict) -> Atom:
         m = ((v["data"].get("ext") or {}).get("model"))
         if not isinstance(m, str):
             a = self.attempt_at(v["task"], REVIEW, v["position"]) if isinstance(v.get("task"), str) else None
-            m = a.decision["data"].get("model") if a else None
+            m = self.decision_model(a, v["position"])
         return self.model(m)
+
+    def decision_model(self, attempt: Attempt | None, position: int):
+        if attempt is None:
+            return None
+        decisions = [e for e in self.events if e["type"] == "route.decided"
+                     and e["data"].get("attempt") == attempt.id and e["position"] <= position]
+        return decisions[-1]["data"].get("model") if decisions else None
 
     # ------------------------------------------------------------------ routes
     def route_lines(self) -> list[str]:
@@ -329,7 +336,8 @@ class Deriver:
             t = self.state["tasks"][tid]
             fld = LEASE_FIELD.get(t.get("status"))
             lease = ((t.get("ext") or {}).get("lease")) or {}
-            since = time_to_int(((t.get("last_activity") or {}).get("at")) or "")
+            anchor = t.get("assigned_at") if t.get("status") == "assigned" else (t.get("last_activity") or {}).get("at")
+            since = time_to_int(anchor or "")
             if fld and t.get("owner") and isinstance(lease.get(fld), int) and since is not None:
                 out.append(fact("task.stale-after", self.v(tid, "id:task"), since + lease[fld] * US))
         return out
@@ -376,6 +384,7 @@ def family_of(model: str, families: dict) -> str | None:
 def derive(events: list[dict], state: dict, level: str, families: dict | None = None) -> dict[str, list[str]]:
     """Every derived and side file's lines, from the events up to the state's head."""
     head = (state.get("hive") or {}).get("head", 0)
-    if events and events[-1]["position"] != head:
-        raise DerivedError(f"the events end at {events[-1]['position']}, the state is at {head}")
+    end = events[-1]["position"] if events else 0
+    if end != head:
+        raise DerivedError(f"the events end at {end}, the state is at {head}")
     return Deriver(events, state, level, families).files()

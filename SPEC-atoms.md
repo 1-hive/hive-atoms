@@ -1,10 +1,10 @@
 # hive-atoms: the hive record as MeTTa atoms — Specification
 
-Version **1.0.0** (draft for review) · 2026-12-17 · One Hive R3, deliverable D1
+Version **1.1.0** (draft for review) · 2026-12-18 · One Hive R3, deliverables D1 and D3
 
 This document is normative for `hive-atoms` 0.1 and for any tool that writes or reads an atom tree. It follows the R3 plan (`one-hive-docs/r3-plan-fable-2026-12-17.md` §2) as amended by the D0 engine test (`d0/RESULT.md`). Where they disagree, D0 wins; every such choice, and every choice the plan left open, is listed in `DECISIONS.md`.
 
-**Built in D1:** the state layer, the manifest, the rule library with `board`, and `atoms-map.json`. **Specified here but not built:** the log layer (§13, D2), the derived and side layers (§14, D3), the `mem` layer (§14, R10).
+**Built in D1:** the state layer, the manifest, the rule library with `board`, and `atoms-map.json`. **Built in D3:** query/ask, the derived and side layers (§14), and the agent skill. **Specified here but not built on this branch:** the log layer (§13, D2) and the `mem` layer (§14, R10).
 
 ---
 
@@ -106,6 +106,7 @@ Each file is written to a temporary name and renamed into place; **the manifest 
 | `lib` | The rule library files |
 | `files` | `{path: {bytes, digest, lines}}` for every file |
 | `facts` | `{layer: count}` |
+| `sources` | `{file: source}` for derived and side files: `log`, `state`, or a side-source path |
 | `builder` | `{hiveatoms, hiverecord}` versions |
 
 The manifest MUST NOT hold anything that varies between two builds of the same input (no wall-clock time, no host name, no URL): determinism (§10.1) covers it byte for byte.
@@ -369,11 +370,153 @@ One group of facts per event, in position order. Events are named by their posit
 
 **Files:** sealed segments of 1,000 positions (`log/000001-001000.metta`), never rewritten, and `log/open.metta`; signatures are not projected. Slicing for an engine (PeTTa: at most 100,000 facts per load, D0) is a line filter over position-sorted text.
 
-## 14. Reserved layers
+## 14. Derived, side and reserved memory layers
 
-- **`derived`** (D3): `attempt`, `result.round`, `result.first-pass`, `result.standing` (`reported`, `reviewed-passed`, `reviewed-failed`, `superseded`, `accepted`, each with the position that made it so), `task.seconds-to-close`. Computed by the writer in Python; a separate file per source.
-- **`side`** (D3): every fact tagged with its source file and digest; never authoritative.
-- **`mem`** (R10): memory facts are wrapped, `(mem <claim> <atom>)`, with `(mem-source <claim> <position>)` and `(mem-standing <claim> …)`, so an agent-asserted fact can never read as a record fact. The `mem` kind prefix and the `mem`, `mem-source` and `mem-standing` predicates are reserved now.
+D3 computes derived facts in Python from the **same prefix** of the log and the
+record's own fold at `manifest.head`. It MUST NOT reimplement task status, owner,
+lease or budget transitions. Each derivation has its own file, and `sources` in the
+manifest states whether it reads `log`, `state`, or a named side source. Without
+an event prefix (`Source.events is None`) a state-only build omits these layers;
+queries that require them MUST report the missing layer.
+
+### 14.1 Attempts: `derived/attempts.metta` (log)
+
+```metta
+(attempt att:demo.worker.1 task:demo 1)
+(attempt.role att:demo.worker.1 worker)
+(attempt.decided att:demo.worker.1 42)
+(attempt.decisions att:demo.worker.1 2)
+(attempt.route att:demo.worker.1 route:example)
+(attempt.tier att:demo.worker.1 standard)
+(attempt.model att:demo.worker.1 model:gpt-demo)
+(attempt.outcome att:demo.worker.1 result 50)
+(attempt.cost.tokens att:demo.worker.1 123)
+```
+
+One attempt per distinct `route.decided.data.attempt`, NOT per decision event.
+The router's `<task>.<role>.<n>` supplies task role and ordinal. An unrecognized
+id has role `unknown` and a zero-based per-task encounter ordinal; no outcome
+or cost is inferred for that role. There are no invented attempts for pre-router
+history. Decision attributes come from the **last decision for that id**; decision
+count preserves repeat decisions. `attempt.decided` is its latest decision position.
+Optional attributes are `attempt.computed-tier`, `.pool`, `.mode`, `.harness`,
+`.effort`, `.runtime`, `.fact <att> <name> <value>` and `.estimated <att> <name>`.
+Missing model is `unknown`; missing optional attributes have no fact.
+
+An attempt span begins at its first decision and ends just before the next
+attempt's first decision for the same task and role (`worker` or `review`). Its
+outcome is the last relevant event in that span: for workers, result, close,
+restart, reassignment, release, decline, cancellation or a review verdict; for
+reviewers, review verdict or cancellation. With none, outcome is `none` at the
+first decision. Outcomes are observations, not a re-folded task status.
+
+Costs sum `data.ext.cost` on worker report/result/block events or on reviewer
+`review.recorded` events within the span. Dimensions are `tokens`, `usd_micros`,
+`wall_clock_seconds`, `api.tokens`, `api.usd_micros`, each under `attempt.cost.`.
+Tokens default to zero; other absent dimensions have no fact. Missing cost means
+unreported usage, not free work. An attempt's route attribution uses its latest
+decision even when the route changes within that attempt.
+
+### 14.2 Results: `derived/results.metta` (log)
+
+```metta
+(result.round 50 task:demo 1)
+(result.author 50 actor:worker)
+(result.author-model 50 model:gpt-demo)
+(review.result 55 50)
+(review.verdict 55 passed)
+(review.reviewer 55 actor:reviewer)
+(review.reviewer-model 55 model:claude-demo)
+(result.first-pass task:demo True)
+(result.first-pass.review task:demo 55)
+(result.first-pass.month task:demo 202612)
+(result.standing 50 reported 50)
+(result.standing 50 reviewed-passed 55)
+(result.standing 50 accepted 60)
+(result.standing-now 50 accepted 60)
+```
+
+A result's round is its 1-based `task.result_posted` ordinal within its task.
+Review links resolve `data.result_event` to a result position. Author/reviewer
+model comes from the event's `ext.model`, else the latest routing decision known
+**at the event position** for the matching task/role, else `unknown`. A later
+routing retry MUST NOT change an earlier result's model.
+
+`result.first-pass` is present only when the task's first result has a review:
+True exactly when its first review is `passed`; False includes `failed` and
+`needs_information`. Month is that first review's UTC `YYYYMM`. Later revisions
+or verdicts do not change the first-pass outcome; unreviewed tasks have no row.
+
+Standings are historical observations, each with the event position that made
+it so: `reported`, `reviewed-passed`, `reviewed-failed` (including
+`needs_information`), `superseded` (the next result), `accepted` (`task.closed`
+after that result and before its successor). `result.standing-now` is the latest
+standing by position. A passed review alone does not imply accepted. These facts
+are evidence from the log, not an independent authorization decision.
+
+### 14.3 Routes, durations and leases
+
+`derived/routes.metta` (log) contains:
+
+- `(route.table-pin-last <position>)`: latest table pin, absent before the first pin.
+- `(route.decided-last <route> <position>)`, `(route.decided-count <route> <n>)`:
+  last decision and number of decision events, including repeats.
+- `(route.canary-last <route> <position>)`, `(route.canary-status <route> <status>)`:
+  latest canary; every canary counts as recorded, including a failed one.
+
+`derived/durations.metta` (log) contains
+`(task.seconds-to-close <task> <seconds>)`: floor of elapsed microseconds / 1,000,000
+from task creation to its latest closure, absent without both timestamps.
+
+`derived/leases.metta` (state) contains `(task.stale-after <task> <microseconds>)`
+for owned tasks with a recorded lease: `assigned_at + accept_within_seconds` for
+`assigned`, `last_activity.at + checkin_every_seconds` for `in_progress`. Other
+states have no deadline. `stale-candidates NOW` uses strict `NOW > deadline` and
+is advisory. It does not reproduce the supervisor's escalation policy.
+
+### 14.4 Side layer and memory
+
+`side/model-families.json` is a hand-maintained prefix mapping. The first matching
+family wins; unknown models have no family. Its canonical JSON SHA-256 is written
+as `(side.file side:model-families sha256:...)`. Each mapping fact is
+`(model.family <model> <family> side:model-families)`, tagged with that source;
+the manifest's `sources` entry gives the source path. It is never authoritative.
+The generated file is `side/model-families.metta` and only describes models named
+by the derived facts. All identifiers and withheld text follow §7–§8.
+
+`mem` (R10) remains reserved: `(mem <claim> <atom>)`, with
+`(mem-source <claim> <position>)` and `(mem-standing <claim> ...)`.
+Agent assertions MUST NOT be written as record or derived facts.
+
+### 14.5 Query CLI and library
+
+`lib/queries.metta` adds `task-history`, `review-pairs`, `same-family-reviews`,
+`first-pass-by`, `attempts-by-route`, `canary-lapsed`, `stale-candidates`,
+`unauthorised-approvals`, `standing`, plus `first-passes` and `goal-spend`.
+`ask --list` gives their argument and row shapes. `board` remains in `lib/hive.metta`.
+
+`query EXPR` loads selected layers and the library, evaluates `!(collapse EXPR)`,
+and prints rows in deterministic caller-side order (integers numerically).
+`--json` produces one JSON value per row. Named `ask` loads only the required
+layers and uses the same engine adapter. The default engine is CeTTa, default
+query timeout 20 seconds; `--engine` and `--timeout` override them. `ask board`
+prints the board; `ask board --json` prints its rows as JSON.
+
+`--at P` selects an existing `at/P/` snapshot (D2), or the supplied tree if its
+head is P. It never filters a head-state file to pretend it is an older fold.
+`--task`/`--goal` filter only **log events**, retaining non-position facts (pins).
+Other layers still describe the full snapshot. The CLI does not infer goal
+membership for task events without an `ev-goal` fact. For a goal's task history,
+join through `task.goal` explicitly. These log queries depend on D2 §13; D3 tests
+supply only their required envelope facts through `tests/log_stub.py`.
+
+`first-pass-by MONTH` returns both True and False rows (§14.2), so the caller can
+count passes and a denominator. `unauthorised-approvals` reports goal approvals,
+goal acceptances, proposal approvals and exception grants without a `cause.event`
+link. An external-only cause is marked `external`; no cause is `none`. This is an
+audit candidate list: it does not prove lack of authorization, and a cause-event
+link does not prove operator authority. `canary-lapsed` needs a last table pin,
+a decision after it, and no canary after it. `goal-spend` reads folded spend.
 
 ## 15. Versioning
 
@@ -401,4 +544,7 @@ The record's own amendments are additive, so they add predicates (minor), never 
 | Coverage | `tests/test_coverage.py`, `hive-atoms coverage` |
 | The live 1-hive record (read-only, opt in) | `tests/test_live.py` |
 | The read-only seat on a scratch record | `scripts/seat-demo.py` |
+| D3 named queries on all 51 fixture snapshots, all engines | `tests/test_queries.py` |
+| D3 temporal/negative/privacy cases and CLI | `tests/test_query_edges.py` |
+| D3 real export cross-check (opt in) | `tests/test_query_export.py` |
 | All of it | `./ci.sh` |

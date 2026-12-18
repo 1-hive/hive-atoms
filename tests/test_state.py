@@ -62,7 +62,7 @@ def test_manifest(tmp_path):
     tree = tree_at(tmp_path, "1-hive/goal-happy-path", 24, "labels")
     m = json.loads((tree / "manifest.json").read_text())
     assert m["head"] == 24 and m["hive"] == "fixture" and m["profile"] == "1-hive"
-    assert m["text_level"] == "labels" and m["spec"] == "1.0.0"
+    assert m["text_level"] == "labels" and m["spec"] == "1.1.0"
     assert m["layers"]["state"] == [STATE_FILE] and m["layers"]["mem"] == []
     assert m["source"]["from"] == "export" and m["source"]["events"] == 24
     assert m["facts"]["state"] == len((tree / STATE_FILE).read_text().splitlines())

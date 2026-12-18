@@ -35,6 +35,7 @@ packages = ["src/hiveatoms"]
 "atoms-map.json" = "hiveatoms/_data/atoms-map.json"
 "lib" = "hiveatoms/_data/lib"
 "side/model-families.json" = "hiveatoms/_data/side/model-families.json"
+"skills/hive-atoms" = "hiveatoms/_data/skills/hive-atoms"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

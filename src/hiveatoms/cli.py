@@ -69,8 +69,9 @@ def cmd_ask(args) -> None:
     if args.name == "board":
         if args.args:
             raise SystemExit("hive-atoms ask board: takes no arguments")
-        args.tree = str(_at_tree(args))
-        return cmd_board(args)
+        if not args.json:
+            args.tree = str(_at_tree(args))
+            return cmd_board(args)
     rows = ask(_tree(args), args.name, args.args, at=args.at, engine=args.engine, timeout=args.timeout)
     sys.stdout.write(format_rows(rows, args.json))
 

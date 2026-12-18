@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .atoms import ID_RULE, Atom, Expr, Sym, Text, Withheld, render, time_to_int
+from .atoms import ID_RULE, Atom, Expr, ParseError, Sym, Text, Withheld, parse_all, render, time_to_int
 from .build import read_manifest
 from .engine import EngineError, evaluate
 
@@ -112,6 +112,8 @@ def resolve_tree(tree: str | Path, at: int | None) -> Path:
     tree = Path(tree)
     if at is None:
         return tree
+    if read_manifest(tree)["head"] == at:
+        return tree
     sub = tree / "at" / str(at)
     if not (sub / "manifest.json").is_file():
         raise QueryError(f"{tree}: no as-of tree at {at} (at/{at}/); build it with `hive-atoms at {at}`")
@@ -173,7 +175,14 @@ def run_query(tree: str | Path, expr: str, *, layers: list[str] | tuple[str, ...
     want = list(layers) if layers else [x for x in LAYERS if m["layers"].get(x)]
     if task and goal:
         raise QueryError("give --task or --goal, not both")
-    q = f"!(collapse {strip_bang(expr)})"
+    expression = strip_bang(expr)
+    try:
+        forms = parse_all(expression)
+    except ParseError as e:
+        raise QueryError(f"invalid expression: {e}") from e
+    if len(forms) != 1:
+        raise QueryError("give exactly one MeTTa expression")
+    q = f"!(collapse {expression})"
     with tempfile.TemporaryDirectory() as tmp:
         files: list[str] = []
         base = root
@@ -200,6 +209,8 @@ def run_query(tree: str | Path, expr: str, *, layers: list[str] | tuple[str, ...
 
 def ask(tree: str | Path, name: str, args: list[str], **kw) -> list[Atom]:
     expr = named_expr(name, args)
+    if name == "board":
+        expr = "(board-row)"   # board itself already collapses; ask returns individual rows
     return run_query(tree, expr, layers=list(NAMED[name].layers), required=True, **kw)
 
 
