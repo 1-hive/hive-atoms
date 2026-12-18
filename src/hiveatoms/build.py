@@ -19,7 +19,7 @@ from .atoms import LEVELS, check_line, parse_all
 from .mapping import AtomsMap, Typer, data_dir
 from .state import encode_state, pin_id, read_state
 
-SPEC_VERSION = "1.0.0"
+SPEC_VERSION = "1.1.0"
 MANIFEST_SCHEMA = "hive-atoms.manifest/1"
 STATE_FILE = "state/head.metta"
 LIB_FILE = "lib/hive.metta"
@@ -145,6 +145,32 @@ def from_live(*, at: int | None = None, client=None, policy_dirs: list[str] | No
     return Source(state, {"from": "live"}, policies, policy, c.generation)
 
 
+def export_events_with_policy(path: str, policy_dirs: list[str], *, registry: str | None = None,
+                              cache: str | None = None):
+    """Every event of an export, with the policy in force when it was recorded (the
+    fold's own policy, hiverecord's ``Engine``): ``(event, policy)`` pairs, in position
+    order. For the log layer (D2): the state layer uses only the final policy."""
+    from hiverecord.engine import Engine
+    engine = Engine(resolver(policy_dirs, registry, cache))
+    for raw in Path(path).read_bytes().splitlines():
+        if not raw.strip():
+            continue
+        ev = loads(raw)
+        engine.apply(ev)
+        yield ev, engine.policy
+
+
+def live_events_with_policy(client, policy, *, after: int = 0, upto: int | None = None):
+    """Every event after ``after`` (live, read only), typed with one ``policy`` for the
+    whole range (DECISIONS 18: a pinned policy per event needs ``--policy``/``--registry``
+    to resolve each ``policies_seen`` pin, which D2 does not do; the gateway's own
+    checkout types event data the same way ``--live``'s state build does)."""
+    for ev in client.all_events(after):
+        if upto is not None and ev["position"] > upto:
+            return
+        yield ev, policy
+
+
 def default_typing_policy(state: dict):
     """Without the pinned tree, type event data with this hive-record checkout's tree."""
     import hiverecord
@@ -171,8 +197,12 @@ def _write(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
-def build(src: Source, out: str | Path, *, level: str = "none", amap: AtomsMap | None = None) -> dict:
-    """Write the tree; the manifest last. Returns the manifest."""
+def build(src: Source, out: str | Path, *, level: str = "none", amap: AtomsMap | None = None,
+         log: dict | None = None) -> dict:
+    """Write the tree; the manifest last. Returns the manifest. ``log`` is the dict
+    :func:`hiveatoms.log.append_log` returns (``layers``, ``files``, ``facts``, ``head``):
+    when given, its files are written too and the manifest's ``log`` layer and fact count
+    reflect it (D2, SPEC 13). Without it the tree has the state layer only (D1)."""
     if level not in LEVELS:
         raise BuildError(f"unknown text level {level}")
     amap = amap or AtomsMap()
@@ -188,6 +218,29 @@ def build(src: Source, out: str | Path, *, level: str = "none", amap: AtomsMap |
     out = Path(out)
     _write(out / STATE_FILE, state_bytes)
     _write(out / LIB_FILE, lib_bytes)
+    files = {LIB_FILE: _file_entry(lib_bytes), STATE_FILE: _file_entry(state_bytes)}
+    log_layers: list[str] = []
+    log_facts = 0
+    if log is not None:
+        # Old sealed segments remain part of the manifest but are deliberately absent
+        # from log["files"]: an incremental tail must never rewrite them.
+        for name in log["layers"]:
+            if name not in log["files"]:
+                data = (out / name).read_bytes()
+                files[name] = _file_entry(data)
+        for name, data in log["files"].items():
+            _write(out / name, data)
+            files[name] = _file_entry(data)
+        log_layers = log["layers"]
+        log_facts = log["facts"]
+        if log.get("feed"):
+            feed_path = out / "feed" / "events.jsonl"
+            prior = feed_path.read_bytes() if log.get("append_feed") and feed_path.is_file() else b""
+            new = b"".join((json.dumps(e, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+                           for e in log["feed"])
+            feed_bytes = prior + new
+            _write(feed_path, feed_bytes)
+            files["feed/events.jsonl"] = _file_entry(feed_bytes)
     hive = src.state.get("hive") or {}
     manifest = {
         "schema": MANIFEST_SCHEMA,
@@ -202,10 +255,10 @@ def build(src: Source, out: str | Path, *, level: str = "none", amap: AtomsMap |
         "policies_seen": [{"position": p["position"], "pin": pin_id(p["pin"])} for p in src.policies],
         "typing_policy": getattr(policy, "digest", None),
         "atoms_map": amap.digest,
-        "layers": {"state": [STATE_FILE], "log": [], "derived": [], "side": [], "mem": []},
+        "layers": {"state": [STATE_FILE], "log": log_layers, "derived": [], "side": [], "mem": []},
         "lib": [LIB_FILE],
-        "files": {LIB_FILE: _file_entry(lib_bytes), STATE_FILE: _file_entry(state_bytes)},
-        "facts": {"state": len(lines)},
+        "files": files,
+        "facts": {"state": len(lines), "log": log_facts},
         "builder": {"hiveatoms": __version__, "hiverecord": _hiverecord_version()},
     }
     _write(out / "manifest.json", json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False).encode() + b"\n")
@@ -241,6 +294,101 @@ def check_tree(tree: str | Path) -> list[str]:
             except ValueError as e:
                 problems.append(f"{name}:{i}: {e}")
     return problems
+
+
+# --------------------------------------------------------------------------- D2: with the log layer
+def _typer_cache_of(amap: AtomsMap):
+    cache: dict[int, Typer] = {}
+
+    def get(policy) -> Typer:
+        key = id(policy)
+        t = cache.get(key)
+        if t is None:
+            t = cache[key] = Typer(amap, policy)
+        return t
+    return get
+
+
+def build_tree_from_export(path: str, policy_dirs: list[str], out: str | Path, *, at: int | None = None,
+                           level: str = "none", amap: AtomsMap | None = None, registry: str | None = None,
+                           cache: str | None = None, with_log: bool = True) -> dict:
+    """A tree with the state and (unless ``with_log`` is false) the log layer, built
+    fresh from an export, up to ``at`` (default: the export's last position). Always a
+    full build from position 1: it is what ``at``'s acceptance test ("a fresh build from
+    an export cut there") and the prefix test compare against."""
+    from .log import append_log
+    amap = amap or AtomsMap()
+    pairs = [(ev, pol) for ev, pol in export_events_with_policy(path, policy_dirs, registry=registry, cache=cache)
+            if at is None or ev["position"] <= at]
+    if not pairs:
+        raise BuildError(f"{path}: no events at or before position {at}")
+    target = at if at is not None else pairs[-1][0]["position"]
+    src = from_export(path, policy_dirs, at=target, registry=registry, cache=cache)
+    log_result = None
+    if with_log:
+        policy_of = {ev["position"]: pol for ev, pol in pairs}
+        typer_of_policy = _typer_cache_of(amap)
+        log_result = append_log(Path(out), (ev for ev, _ in pairs),
+                                lambda ev: typer_of_policy(policy_of[ev["position"]]), level)
+    return build(src, out, level=level, amap=amap, log=log_result)
+
+
+def build_tree_from_live(out: str | Path, *, at: int | None = None, level: str = "none",
+                         amap: AtomsMap | None = None, policy_dirs: list[str] | None = None,
+                         registry: str | None = None, cache: str | None = None, client=None,
+                         with_log: bool = True) -> dict:
+    """A tree with the state and (unless ``with_log`` is false) the log layer, built
+    fresh from the live record (read only) up to ``at`` (default: the head). One policy
+    types the whole range (DECISIONS 18)."""
+    amap = amap or AtomsMap()
+    c = client or client_from_env()
+    src = from_live(at=at, client=c, policy_dirs=policy_dirs, registry=registry, cache=cache)
+    log_result = None
+    if with_log:
+        from .log import append_log
+        hive = src.state.get("hive") or {}
+        head = hive.get("head", 0)
+        policy = src.policy if src.policy is not None else default_typing_policy(src.state)
+        typer = Typer(amap, policy)
+        events = live_events_with_policy(c, policy, after=0, upto=head)
+        log_result = append_log(Path(out), (ev for ev, _ in events), lambda ev: typer, level)
+    return build(src, out, level=level, amap=amap, log=log_result)
+
+
+def event_at(client, pos: int) -> dict:
+    """The one event recorded at ``pos`` (read only)."""
+    for ev in client.all_events(pos - 1):
+        if ev["position"] == pos:
+            return ev
+        if ev["position"] > pos:
+            break
+    raise BuildError(f"no event at position {pos}")
+
+
+def tail_once(tree: str | Path, *, level: str | None = None, amap: AtomsMap | None = None,
+             policy_dirs: list[str] | None = None, registry: str | None = None, cache: str | None = None,
+             client=None) -> dict:
+    """One incremental update of a live tree (plan 2.3 steps 1-5): new events since the
+    manifest's head are appended to the log layer (sealing segments as they fill; a
+    sealed segment is never touched again), then the state layer is re-rendered whole at
+    the new head, then the manifest is written last. The first call on an empty ``out``
+    is a full build from position 1."""
+    from .log import append_log, scan_log_tree
+    out = Path(tree)
+    amap = amap or AtomsMap()
+    c = client or client_from_env()
+    prior = read_manifest(out) if (out / "manifest.json").is_file() else None
+    if level is None:
+        level = prior["text_level"] if prior else "none"
+    resume = scan_log_tree(out)
+    src = from_live(client=c, policy_dirs=policy_dirs, registry=registry, cache=cache)
+    hive = src.state.get("hive") or {}
+    head = hive.get("head", 0)
+    policy = src.policy if src.policy is not None else default_typing_policy(src.state)
+    typer = Typer(amap, policy)
+    events = live_events_with_policy(c, policy, after=resume.through, upto=head)
+    log_result = append_log(out, (ev for ev, _ in events), lambda ev: typer, level, resume=resume)
+    return build(src, out, level=level, amap=amap, log=log_result)
 
 
 def read_back(tree: str | Path, amap: AtomsMap | None = None, policy=None) -> dict:

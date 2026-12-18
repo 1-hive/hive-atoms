@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
 
 from . import __version__
 from .atoms import LEVELS
@@ -27,18 +28,97 @@ def _tree(args) -> str:
 
 
 def cmd_build(args) -> None:
-    from .build import build, from_export, from_live
+    from .build import build, build_tree_from_export, build_tree_from_live, from_export, from_live
     from .mapping import AtomsMap
     if bool(args.from_export) == bool(args.live):
         raise SystemExit("hive-atoms build: give exactly one of --from-export FILE and --live")
+    amap = AtomsMap(args.map) if args.map else None
+    if args.from_export and not args.policy and not args.registry:
+        raise SystemExit("hive-atoms build --from-export: give --policy DIR (repeatable) or --registry FILE")
+    if args.log:
+        if args.from_export:
+            m = build_tree_from_export(args.from_export, args.policy or [], args.out, at=args.at,
+                                       level=args.text_level, amap=amap, registry=args.registry, cache=args.cache)
+        else:
+            m = build_tree_from_live(args.out, at=args.at, level=args.text_level, amap=amap,
+                                     policy_dirs=args.policy, registry=args.registry, cache=args.cache)
+    else:
+        if args.from_export:
+            src = from_export(args.from_export, args.policy or [], at=args.at, registry=args.registry, cache=args.cache)
+        else:
+            src = from_live(at=args.at, policy_dirs=args.policy, registry=args.registry, cache=args.cache)
+        m = build(src, args.out, level=args.text_level, amap=amap)
+    print(f"{args.out}: {m['hive']} at {m['head']}, {m['facts']['state']} state facts, "
+         f"{m['facts']['log']} log facts, text level {m['text_level']}")
+
+
+def cmd_at(args) -> None:
+    from .build import build_tree_from_export, build_tree_from_live, client_from_env, event_at
+    from .mapping import AtomsMap
+    if bool(args.from_export) == bool(args.live):
+        raise SystemExit("hive-atoms at: give exactly one of --from-export FILE and --live")
+    amap = AtomsMap(args.map) if args.map else None
+    pos = args.position
+    if args.basis_of is not None:
+        if pos is not None:
+            raise SystemExit("hive-atoms at: give a position or --basis-of, not both")
+        if args.from_export:
+            from hiverecord.canonical import loads
+            target = None
+            for raw in Path(args.from_export).read_bytes().splitlines():
+                if raw.strip() and loads(raw)["position"] == args.basis_of:
+                    target = loads(raw)
+                    break
+            if target is None:
+                raise SystemExit(f"hive-atoms at: no event at position {args.basis_of}")
+            pos = target["basis"]
+        else:
+            pos = event_at(client_from_env(), args.basis_of)["basis"]
+    elif pos is None:
+        raise SystemExit("hive-atoms at: give a position, or --basis-of POSITION")
     if args.from_export:
         if not args.policy and not args.registry:
-            raise SystemExit("hive-atoms build --from-export: give --policy DIR (repeatable) or --registry FILE")
-        src = from_export(args.from_export, args.policy or [], at=args.at, registry=args.registry, cache=args.cache)
+            raise SystemExit("hive-atoms at --from-export: give --policy DIR (repeatable) or --registry FILE")
+        m = build_tree_from_export(args.from_export, args.policy or [], args.out, at=pos,
+                                   level=args.text_level, amap=amap, registry=args.registry, cache=args.cache)
     else:
-        src = from_live(at=args.at, policy_dirs=args.policy, registry=args.registry, cache=args.cache)
-    m = build(src, args.out, level=args.text_level, amap=AtomsMap(args.map) if args.map else None)
-    print(f"{args.out}: {m['hive']} at {m['head']}, {m['facts']['state']} state facts, text level {m['text_level']}")
+        m = build_tree_from_live(args.out, at=pos, level=args.text_level, amap=amap,
+                                 policy_dirs=args.policy, registry=args.registry, cache=args.cache)
+    print(f"{args.out}: at {pos}, {m['facts']['state']} state facts, {m['facts']['log']} log facts")
+
+
+def cmd_tail(args) -> None:
+    from .build import tail_once
+    from .mapping import AtomsMap
+    m = tail_once(args.tree, level=args.text_level, amap=AtomsMap(args.map) if args.map else None,
+                 policy_dirs=args.policy, registry=args.registry, cache=args.cache)
+    print(f"{args.tree}: now at {m['head']}, {m['facts']['log']} new log facts this update")
+
+
+def cmd_follow(args) -> None:
+    from .feed import follow, read_feed
+    path = Path(_tree(args)) / "feed" / "events.jsonl"
+    entries = read_feed(path, types=args.types, tasks=args.tasks, from_pos=args.from_pos) if args.once else \
+        follow(path, types=args.types, tasks=args.tasks, from_pos=args.from_pos)
+    for e in entries:
+        print(json.dumps(e, sort_keys=True, ensure_ascii=False))
+        sys.stdout.flush()
+
+
+def cmd_slice(args) -> None:
+    from .build import read_manifest
+    from .log import slice_lines
+    tree = Path(_tree(args))
+    m = read_manifest(tree)
+    lines: list[str] = []
+    for f in m["layers"]["log"]:
+        lines += (tree / f).read_text("utf-8").splitlines()
+    sliced = slice_lines(lines, task=args.task, goal=args.goal, after=args.after, before=args.before, cap=args.cap)
+    text_out = "\n".join(sliced) + ("\n" if sliced else "")
+    if args.out:
+        Path(args.out).write_text(text_out)
+    else:
+        sys.stdout.write(text_out)
 
 
 def cmd_board(args) -> None:
@@ -95,7 +175,49 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--text-level", choices=list(LEVELS), default="none",
                    help="which text classes are written as text (default: none)")
     s.add_argument("--map", metavar="FILE", help="atoms-map.json (default: the packaged one)")
+    s.add_argument("--log", action="store_true", help="also build the log layer, from position 1 (D2, SPEC 13)")
     s.set_defaults(fn=cmd_build)
+
+    s = sub.add_parser("at", help="a read-only snapshot tree at a past position, or at an event's basis (D2, plan 2.3)")
+    s.add_argument("position", type=int, nargs="?", help="the position (or give --basis-of instead)")
+    s.add_argument("--basis-of", type=int, metavar="POSITION", help="build at that event's own basis")
+    s.add_argument("--from-export", metavar="FILE")
+    s.add_argument("--live", action="store_true")
+    s.add_argument("--policy", action="append", metavar="DIR")
+    s.add_argument("--registry", metavar="FILE")
+    s.add_argument("--cache", metavar="DIR")
+    s.add_argument("--out", required=True, metavar="DIR")
+    s.add_argument("--text-level", choices=list(LEVELS), default="none")
+    s.add_argument("--map", metavar="FILE")
+    s.set_defaults(fn=cmd_at)
+
+    s = sub.add_parser("tail", help="one incremental update of a live tree from the gateway (D2; run repeatedly)")
+    s.add_argument("--tree", required=True, metavar="DIR")
+    s.add_argument("--policy", action="append", metavar="DIR")
+    s.add_argument("--registry", metavar="FILE")
+    s.add_argument("--cache", metavar="DIR")
+    s.add_argument("--text-level", choices=list(LEVELS), help="default: the tree's own, or none for a first build")
+    s.add_argument("--map", metavar="FILE")
+    s.set_defaults(fn=cmd_tail)
+
+    s = sub.add_parser("follow", help="print new feed/events.jsonl entries, filtered (plan 2.5)")
+    s.add_argument("--tree", metavar="DIR")
+    s.add_argument("--types", action="append", metavar="TYPE")
+    s.add_argument("--tasks", action="append", metavar="TASK")
+    s.add_argument("--from", dest="from_pos", type=int, metavar="POSITION")
+    s.add_argument("--once", action="store_true", help="print what's there now and exit, no poll loop")
+    s.set_defaults(fn=cmd_follow)
+
+    s = sub.add_parser("slice", help="a line filter over the log layer's position-sorted text (plan 2.3)")
+    s.add_argument("--tree", metavar="DIR")
+    s.add_argument("--task", metavar="ID")
+    s.add_argument("--goal", metavar="ID")
+    s.add_argument("--after", type=int, metavar="POSITION")
+    s.add_argument("--before", type=int, metavar="POSITION")
+    s.add_argument("--cap", type=int, metavar="N", default=100_000,
+                   help="raise if the slice would hold more than N facts (default: D0's PeTTa-safe 100000)")
+    s.add_argument("--out", metavar="FILE")
+    s.set_defaults(fn=cmd_slice)
 
     s = sub.add_parser("board", help="run lib/hive.metta's board in an engine container; print it as `hive board`")
     s.add_argument("--tree", metavar="DIR")
@@ -125,7 +247,7 @@ def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     try:
         args.fn(args)
-    except (BuildError, EngineError, BoardError) as e:
+    except (BuildError, EngineError, BoardError, ValueError) as e:
         raise SystemExit(f"hive-atoms: {e}") from None
 
 

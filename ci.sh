@@ -17,6 +17,8 @@ step "atoms and text levels"
 uv run pytest tests/test_atoms.py
 step "state layer: agreement, goldens, text levels, determinism (51 fixture positions)"
 uv run pytest tests/test_state.py
+step "log layer: prefix, as-of, text levels, determinism, segments and slicing"
+uv run pytest tests/test_log.py
 step "coverage"
 uv run pytest tests/test_coverage.py
 uv run hive-atoms coverage $(ls "${HIVE_RECORD_DIR:-../hive-record}"/fixtures/*/*/expected/state@*.json | sed 's/^/--state /')

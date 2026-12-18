@@ -1,6 +1,6 @@
 # hive-atoms
 
-One Hive R3: the hive record as MeTTa atoms. D1 builds the **state layer** (the record's own fold at one position, one fact per field), a manifest, and `lib/hive.metta` with `board`, so a MeTTa agent with no record key can render the board (M1 clause 7).
+One Hive R3: the hive record as MeTTa atoms. D1–D2 build the record's folded **state layer** and append-only **log layer**, a manifest, and `lib/hive.metta` with `board`, so a MeTTa agent with no record key can inspect current state and history.
 
 - **Spec:** [`SPEC-atoms.md`](SPEC-atoms.md) (normative draft, v1.0.0). Choices the plan left open, or where D0 changed it: [`DECISIONS.md`](DECISIONS.md).
 - **Map:** [`atoms-map.json`](atoms-map.json): id fields by kind, text fields by class, for the `core`, `1-hive` and `proto-hive` profiles.
@@ -16,6 +16,7 @@ uv sync --extra test
 
 # from an export, folded by hiverecord's engine
 uv run hive-atoms build --from-export log.jsonl --policy ../hive-record/policy --out /tmp/atoms --text-level all
+uv run hive-atoms build --from-export log.jsonl --policy ../hive-record/policy --out /tmp/atoms --text-level all --log
 
 # from a gateway (reads only: GET /v1/state, /v1/events?type=, /v1/health)
 HIVE_URL=http://127.0.0.1:8470 HIVE_ID=1-hive HIVE_KEY_FILE=~/.config/hive/atoms.key \
@@ -28,6 +29,22 @@ uv run hive-atoms coverage                     # fields atoms-map.json doesn't t
 ```
 
 The text level defaults to `none` (no text at all; hashes and lengths only). 1-hive uses `all`; the proto-hive stays at `none` until Ben chooses.
+
+Build an as-of cache (conventionally `at/<position>/`) from an export or the read-only gateway:
+
+```bash
+uv run hive-atoms at 24 --from-export log.jsonl --policy ../hive-record/policy --out /tmp/atoms/at/24 --text-level all
+uv run hive-atoms at --basis-of 25 --from-export log.jsonl --policy ../hive-record/policy --out /tmp/atoms/at/basis-25
+```
+
+For a live projector, run `hive-atoms tail --tree /srv/atoms/1-hive` repeatedly. It appends event facts, seals each 1,000-position segment without rewriting it, refreshes state from the record's fold, writes `feed/events.jsonl`, and replaces the manifest last. Readers can use:
+
+```bash
+uv run hive-atoms slice --tree /srv/atoms/1-hive --task r3-d2-log --after 3000 --out /tmp/task-log.metta
+uv run hive-atoms follow --tree /srv/atoms/1-hive --types task.reported --from 3000
+```
+
+Slices default to the PeTTa-safe limit of 100,000 facts. `follow --once` prints the existing matching feed and exits; without it, `follow` waits for appended lines.
 
 ## Test
 

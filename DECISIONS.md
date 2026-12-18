@@ -45,3 +45,11 @@ Choices made while building D1 where the plan (`r3-plan-fable-2026-12-17.md`) wa
 24. `--registry` materializes pinned policy trees offline into a private cache (`~/.cache/hive-atoms`), never into the shared hivepin cache.
 25. **The seat demo uses `hive scratch`** (hiverecord's `scratch.up`): a new Postgres container on tmpfs with its own random port and password and a label; it never connects to 1-hive's database (`1hive-pg`). It is removed by name (never `down --all`, which would also remove other scratch hives) and the demo checks it is gone. The demo runs the gateway in its own process on loopback, replays `1-hive/goal-happy-path` through the HTTP API (log byte-identical to the fixture), registers the projector as actor `atoms`, class `instrument`, with a fresh key (on the scratch record only), and checks every snapshot position on PeTTa 1.0.4 and 1.1.0.
 26. Beyond the acceptance list: the board is also checked at every position of every fixture (662) on CeTTa, with titles built to stress strings on all three engines, and on the two real exports in `d0/data/` (proto-hive at level `none` only).
+
+## D2: log layer
+
+27. **The §13 `ev-*` names are final.** They distinguish envelope facts from `<event-type>.<data-path>` facts, remain readable, and use only the shared PeTTa/CeTTa grammar.
+28. **Segments cover fixed position ranges, not a fixed number of facts.** `log/000001-001000.metta` seals after position 1000 and is never rewritten; `log/open.metta` holds the current range. The manifest is written last and continues to describe old sealed files during incremental tails.
+29. **An as-of tree is a fresh deterministic build under the caller's output directory.** Operators use `at/<p>/` as that directory; the CLI accepts an explicit `--out` so cached and scratch layouts are both possible. State always comes from hive-record's own fold.
+30. **Slices default to 100,000 facts.** This applies the D0 PeTTa safety cap even when a caller forgets to name one; callers may choose a smaller cap.
+31. **Live event typing uses the policy resolved for the state build.** Offline exports use the policy in force at each event. Resolving every historical live policy pin would require materializing the registry; a live deployment should provide the pinned policy tree and rebuild after policy changes.

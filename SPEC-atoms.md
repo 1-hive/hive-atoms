@@ -1,10 +1,10 @@
 # hive-atoms: the hive record as MeTTa atoms — Specification
 
-Version **1.0.0** (draft for review) · 2026-12-17 · One Hive R3, deliverable D1
+Version **1.1.0** (draft for review) · 2026-12-18 · One Hive R3, deliverables D1–D2
 
 This document is normative for `hive-atoms` 0.1 and for any tool that writes or reads an atom tree. It follows the R3 plan (`one-hive-docs/r3-plan-fable-2026-12-17.md` §2) as amended by the D0 engine test (`d0/RESULT.md`). Where they disagree, D0 wins; every such choice, and every choice the plan left open, is listed in `DECISIONS.md`.
 
-**Built in D1:** the state layer, the manifest, the rule library with `board`, and `atoms-map.json`. **Specified here but not built:** the log layer (§13, D2), the derived and side layers (§14, D3), the `mem` layer (§14, R10).
+**Built in D1–D2:** the state and log layers, the manifest, the rule library with `board`, `atoms-map.json`, as-of trees, slicing and the keyless feed. **Specified here but not built:** the derived and side layers (§14, D3), and the `mem` layer (§14, R10).
 
 ---
 
@@ -63,7 +63,7 @@ A tree has layers. Each layer is a set of files with one source; the manifest na
 | Layer | Contents | Source | Status |
 |---|---|---|---|
 | `state` | The fold state at one position | The record's own fold | **D1** (§9) |
-| `log` | One group of facts per event | The log | D2 (§13) |
+| `log` | One group of facts per event | The log | **D2** (§13) |
 | `derived` | Attempts, review rounds, standing, durations | Computed from `log` + `state` | D3 (§14) |
 | `side` | Model families, skills registry, router log digests | Named files outside the record; never authoritative | D3 (§14) |
 | `mem` | Agent-asserted knowledge | `memory.*` events and the files they pin | Reserved for R10 (§14) |
@@ -335,7 +335,7 @@ Nothing else: no types, no `superpose` over computed results, no module semantic
 
 `hive-atoms board` prints the rows exactly as `hive board` prints the fold (hiverecord `projections.board`): it orders rows by status and id, pads columns, truncates titles to 50 characters and strips id prefixes. It does no selection: which tasks and goals appear, and every mark, is decided by the MeTTa rules. A withheld title shows as `[h:<hash>/<length>]`.
 
-## 13. The log layer (D2; specified, not built in D1)
+## 13. The log layer (D2; built)
 
 One group of facts per event, in position order. Events are named by their position, so "before" and "after" are integer comparisons.
 
@@ -390,13 +390,14 @@ The record's own amendments are additive, so they add predicates (minor), never 
 1. **Unkeyed hashes.** A withheld title can be found by guessing (hash candidate titles). A per-hive key (HMAC) would stop that but also stop anyone outside the hive checking or joining hashes. Proto-hive's rule says "ids or hashes only", so unkeyed meets the letter; Ben may want keyed.
 2. **Paths at level `none`.** Pin paths are withheld at `none` (they often carry task names and dates). Agents can still follow a pin by object id. If Ben considers paths safe, move `path` to shown at `none`.
 3. **Microseconds.** Times are microseconds so the state reads back exactly. The plan's examples use seconds. Seconds would be friendlier for agents but lossy, or would need a second predicate.
-4. **`ev-*` envelope names** in §13 are a proposal for D2 to confirm against PeTTa consumers.
+4. **Resolved in D2:** the `ev-*` envelope names in §13 are confirmed. They are compact, keep envelope fields distinct from event-data predicates, and load in the supported PeTTa and CeTTa grammars.
 
 ## Appendix A. Conformance in this repository
 
 | Check | Where |
 |---|---|
 | Agreement, goldens, text levels, determinism on all 51 fixture positions | `tests/test_state.py` |
+| Log prefix, as-of, text levels and determinism on all fixture positions | `tests/test_log.py` |
 | Board = `hive board` at every fixture snapshot on three engines; every position of every fixture on CeTTa; level `none` | `tests/test_board.py` |
 | Coverage | `tests/test_coverage.py`, `hive-atoms coverage` |
 | The live 1-hive record (read-only, opt in) | `tests/test_live.py` |

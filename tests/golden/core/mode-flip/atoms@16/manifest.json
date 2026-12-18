@@ -5,6 +5,7 @@
     "hiverecord": "1.7.0"
   },
   "facts": {
+    "log": 0,
     "state": 153
   },
   "files": {
@@ -56,7 +57,7 @@
     "from": "export",
     "log_digest": "sha256:dec5695b1ec78ce18e59f3b6e76beef283b0a386fb9f50a2d1173c10351c56e9"
   },
-  "spec": "1.0.0",
+  "spec": "1.1.0",
   "text_level": "all",
   "typing_policy": "sha256:401d1a2208c4614752ee227bb227c3d65906a3b4da239e1022531db5fa38326c"
 }
