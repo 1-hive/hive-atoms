@@ -54,12 +54,14 @@ def run(tree: Path, files: list[str], query: str, engine: str = "cetta", timeout
            "-v", f"{tree}:/atoms:ro", "-e", f"HIVE_ATOMS_QUERY={query}", spec.image,
            "sh", "-c", script, "sh", *spec.command]
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(cmd, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired as e:
         raise EngineError(f"{engine}: no answer within {timeout:g} s") from e
+    # bytes, not text mode: a carriage return inside a string must not become a line feed
+    out, err = p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
     if p.returncode != 0:
-        raise EngineError(f"{engine} exited {p.returncode}: {(p.stderr or p.stdout)[-2000:]}")
-    return p.stdout
+        raise EngineError(f"{engine} exited {p.returncode}: {(err or out)[-2000:]}")
+    return out
 
 
 def evaluate(tree: Path, files: list[str], query: str, engine: str = "cetta", timeout: float = 60.0) -> list[Atom]:
@@ -90,9 +92,10 @@ def evaluate_many(root: Path, trees: list[str], files: list[str], query: str, en
     cmd = ["podman", "run", "--rm", "--network=none", "--read-only", "--tmpfs", "/tmp",
            "-v", f"{root}:/atoms:ro", "-e", f"HIVE_ATOMS_QUERY={query}", spec.image,
            "sh", "-c", loop, "sh", *trees]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    stdout, stderr = p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
     out: dict[str, list[Atom] | EngineError] = {}
-    for chunk in p.stdout.split(BEGIN + " ")[1:]:
+    for chunk in stdout.split(BEGIN + " ")[1:]:
         name, _, rest = chunk.partition("\n")
         body, _, tail = rest.rpartition(f"\n{END} {name} ")
         rc = int(tail.split()[0]) if tail.split() else -1
@@ -104,5 +107,5 @@ def evaluate_many(root: Path, trees: list[str], files: list[str], query: str, en
         except ParseError as e:
             out[name] = EngineError(f"{engine}: unreadable output on {name} ({e}): {body[:500]}")
     for t in trees:
-        out.setdefault(t, EngineError(f"{engine}: no output for {t}: {p.stderr[-1000:]}"))
+        out.setdefault(t, EngineError(f"{engine}: no output for {t}: {stderr[-1000:]}"))
     return out

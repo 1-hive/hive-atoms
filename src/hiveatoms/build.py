@@ -5,6 +5,7 @@ engine over an export, or ``GET /v1/state?at=`` from a gateway."""
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 from dataclasses import dataclass, field
@@ -52,6 +53,13 @@ def _hiverecord_version() -> str:
 
 # --------------------------------------------------------------------------- sources
 def resolver(policy_dirs: list[str] | None, registry: str | None, cache: str | None):
+    """hiverecord's own policy resolver (one per process and arguments: it caches the
+    trees it has loaded)."""
+    return _resolver(tuple(str(Path(d).resolve()) for d in policy_dirs or []), registry, cache)
+
+
+@functools.cache
+def _resolver(policy_dirs: tuple[str, ...], registry: str | None, cache: str | None):
     """hiverecord's own policy resolver. With ``registry``, pinned trees not given as
     directories are materialized through hivepin into ``cache`` (offline), never into
     the user's shared hivepin cache."""
@@ -64,28 +72,45 @@ def resolver(policy_dirs: list[str] | None, registry: str | None, cache: str | N
                           config=Config(cache_directory=str(cache_dir / "hivepin")), cache_dir=cache_dir / "policies")
 
 
-def from_export(path: str, policy_dirs: list[str], *, at: int | None = None, registry: str | None = None,
-                cache: str | None = None) -> Source:
-    """Fold an exported log with hiverecord's engine (``hive fold``), up to ``at``."""
+def export_sources(path: str, policy_dirs: list[str], *, positions=None, registry: str | None = None,
+                   cache: str | None = None):
+    """Fold an exported log once with hiverecord's engine (``hive fold``), yielding a
+    :class:`Source` at each of ``positions`` (default: every position)."""
+    import copy
+
     from hiverecord.engine import Engine
-    data = Path(path).read_bytes()
+    want = set(positions) if positions is not None else None
     engine = Engine(resolver(policy_dirs, registry, cache))
     lines, policies = [], []
-    for raw in data.splitlines():
+    for raw in Path(path).read_bytes().splitlines():
         if not raw.strip():
             continue
+        if want is not None and not want:
+            return
         ev = loads(raw)
-        if at is not None and ev["position"] > at:
-            break
         engine.apply(ev)
         lines.append(dumps(ev))
         if ev["type"] in POLICY_TYPES:
             policies.extend({"position": ev["position"], "pin": r["pin"]} for r in ev["refs"] if r["rel"] == "policy")
-    if at is not None and engine.head != at:
-        raise BuildError(f"the export ends at position {engine.head}, before {at}")
-    log_digest = digest(b"".join(line + b"\n" for line in lines))
-    return Source(engine.state, {"from": "export", "events": len(lines), "log_digest": log_digest},
-                  policies, getattr(engine, "policy", None))
+        if want is None or ev["position"] in want:
+            if want is not None:
+                want.discard(ev["position"])
+            log_digest = digest(b"".join(line + b"\n" for line in lines))
+            yield Source(copy.deepcopy(engine.state), {"from": "export", "events": len(lines), "log_digest": log_digest},
+                         list(policies), engine.policy)
+    if want:
+        raise BuildError(f"the export ends at position {engine.head}, before {min(want)}")
+
+
+def from_export(path: str, policy_dirs: list[str], *, at: int | None = None, registry: str | None = None,
+                cache: str | None = None) -> Source:
+    """Fold an exported log with hiverecord's engine (``hive fold``), up to ``at``."""
+    if at is None:
+        lines = [raw for raw in Path(path).read_bytes().splitlines() if raw.strip()]
+        if not lines:
+            raise BuildError(f"{path}: an empty log")
+        at = loads(lines[-1])["position"]
+    return next(export_sources(path, policy_dirs, positions=[at], registry=registry, cache=cache))
 
 
 def client_from_env():
