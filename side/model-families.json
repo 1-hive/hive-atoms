@@ -1,0 +1,13 @@
+{
+  "schema": "hive-atoms.side.model-families/1",
+  "comment": "Model name -> family, for same-family-reviews (plan 2.4, N3). Not from the record: a hand-kept list, never authoritative. A model matches the first family one of whose prefixes its name starts with; a model that matches none has no family. Add a line when the record names a new model.",
+  "families": [
+    {"family": "claude", "prefixes": ["claude-", "anthropic/claude-"]},
+    {"family": "gpt", "prefixes": ["gpt-", "openai/gpt-", "codex-", "openai/codex-", "o3", "o4"]},
+    {"family": "gemini", "prefixes": ["gemini-", "google/gemini-"]},
+    {"family": "deepseek", "prefixes": ["deepseek-", "deepseek/"]},
+    {"family": "qwen", "prefixes": ["qwen", "qwen/"]},
+    {"family": "kimi", "prefixes": ["kimi-", "moonshotai/kimi-"]},
+    {"family": "glm", "prefixes": ["glm-", "z-ai/glm-", "zai/glm-"]}
+  ]
+}

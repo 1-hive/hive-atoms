@@ -16,13 +16,16 @@ from hiverecord.canonical import digest, dumps, loads
 
 from . import __version__
 from .atoms import LEVELS, check_line, parse_all
+from .derived import SOURCES, derive
 from .mapping import AtomsMap, Typer, data_dir
 from .state import encode_state, pin_id, read_state
 
-SPEC_VERSION = "1.0.0"
+SPEC_VERSION = "1.1.0"
 MANIFEST_SCHEMA = "hive-atoms.manifest/1"
 STATE_FILE = "state/head.metta"
 LIB_FILE = "lib/hive.metta"
+QUERIES_FILE = "lib/queries.metta"         # the named queries (D3)
+LIB_FILES = (LIB_FILE, QUERIES_FILE)
 POLICY_TYPES = ("hive.initialized", "hive.policy_changed")
 
 
@@ -38,10 +41,11 @@ class Source:
     policies: list[dict] = field(default_factory=list)   # [{position, pin}] in force up to the head
     policy: object = None                                  # a loaded hiverecord Policy, to type event data
     generation: str | None = None
+    events: list[dict] | None = None                       # the log up to the head, for the derived layer
 
 
-def lib_path() -> Path:
-    return data_dir() / "lib" / "hive.metta"
+def lib_path(name: str = LIB_FILE) -> Path:
+    return data_dir() / name
 
 
 def _hiverecord_version() -> str:
@@ -81,7 +85,7 @@ def export_sources(path: str, policy_dirs: list[str], *, positions=None, registr
     from hiverecord.engine import Engine
     want = set(positions) if positions is not None else None
     engine = Engine(resolver(policy_dirs, registry, cache))
-    lines, policies = [], []
+    lines, policies, events = [], [], []
     for raw in Path(path).read_bytes().splitlines():
         if not raw.strip():
             continue
@@ -90,6 +94,7 @@ def export_sources(path: str, policy_dirs: list[str], *, positions=None, registr
         ev = loads(raw)
         engine.apply(ev)
         lines.append(dumps(ev))
+        events.append(ev)
         if ev["type"] in POLICY_TYPES:
             policies.extend({"position": ev["position"], "pin": r["pin"]} for r in ev["refs"] if r["rel"] == "policy")
         if want is None or ev["position"] in want:
@@ -97,7 +102,7 @@ def export_sources(path: str, policy_dirs: list[str], *, positions=None, registr
                 want.discard(ev["position"])
             log_digest = digest(b"".join(line + b"\n" for line in lines))
             yield Source(copy.deepcopy(engine.state), {"from": "export", "events": len(lines), "log_digest": log_digest},
-                         list(policies), engine.policy)
+                         list(policies), engine.policy, events=list(events))
     if want:
         raise BuildError(f"the export ends at position {engine.head}, before {min(want)}")
 
@@ -124,8 +129,9 @@ def client_from_env():
 
 
 def from_live(*, at: int | None = None, client=None, policy_dirs: list[str] | None = None,
-              registry: str | None = None, cache: str | None = None) -> Source:
-    """``GET /v1/state?at=`` and the policy pins up to that position. Reads only."""
+              registry: str | None = None, cache: str | None = None, events: bool = True) -> Source:
+    """``GET /v1/state?at=`` and the policy pins up to that position; with ``events``, the
+    log up to it too (``GET /v1/events``, for the derived layer). Reads only."""
     c = client or client_from_env()
     state = c.state(at)
     head = (state.get("hive") or {}).get("head", 0)
@@ -142,7 +148,8 @@ def from_live(*, at: int | None = None, client=None, policy_dirs: list[str] | No
             policy = resolver(policy_dirs, registry, cache)(hive["policy"], hive["profile"])
         except Exception as e:
             raise BuildError(f"cannot load the pinned policy to type event data: {e}") from e
-    return Source(state, {"from": "live"}, policies, policy, c.generation)
+    log = [ev for ev in c.all_events(0) if ev["position"] <= head] if events else None
+    return Source(state, {"from": "live"}, policies, policy, c.generation, events=log)
 
 
 def default_typing_policy(state: dict):
@@ -182,12 +189,15 @@ def build(src: Source, out: str | Path, *, level: str = "none", amap: AtomsMap |
     for line in lines:
         check_line(line)
     state_bytes = ("\n".join(lines) + "\n").encode("utf-8")
-    lib_bytes = lib_path().read_bytes()
-    for line in lib_bytes.decode().splitlines():
-        check_line(line)
+    libs = {name: lib_path(name).read_bytes() for name in LIB_FILES}
+    for data in libs.values():
+        for line in data.decode().splitlines():
+            check_line(line)
+    extra = derived_files(src, level)                       # D3: the derived and side layers
     out = Path(out)
     _write(out / STATE_FILE, state_bytes)
-    _write(out / LIB_FILE, lib_bytes)
+    for name, data in {**libs, **extra}.items():
+        _write(out / name, data)
     hive = src.state.get("hive") or {}
     manifest = {
         "schema": MANIFEST_SCHEMA,
@@ -202,14 +212,36 @@ def build(src: Source, out: str | Path, *, level: str = "none", amap: AtomsMap |
         "policies_seen": [{"position": p["position"], "pin": pin_id(p["pin"])} for p in src.policies],
         "typing_policy": getattr(policy, "digest", None),
         "atoms_map": amap.digest,
-        "layers": {"state": [STATE_FILE], "log": [], "derived": [], "side": [], "mem": []},
-        "lib": [LIB_FILE],
-        "files": {LIB_FILE: _file_entry(lib_bytes), STATE_FILE: _file_entry(state_bytes)},
-        "facts": {"state": len(lines)},
+        "layers": {"state": [STATE_FILE], "log": [], "derived": [f for f in extra if f.startswith("derived/")],
+                   "side": [f for f in extra if f.startswith("side/")], "mem": []},
+        "lib": list(LIB_FILES),
+        "files": {STATE_FILE: _file_entry(state_bytes), **{n: _file_entry(d) for n, d in {**libs, **extra}.items()}},
+        "facts": {"state": len(lines), **_layer_facts(extra)},
+        "sources": {f: SOURCES[f] for f in extra},
         "builder": {"hiveatoms": __version__, "hiverecord": _hiverecord_version()},
     }
     _write(out / "manifest.json", json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False).encode() + b"\n")
     return manifest
+
+
+def derived_files(src: Source, level: str) -> dict[str, bytes]:
+    """The derived and side layers' files (SPEC-atoms 14), when the build has the log."""
+    if src.events is None:
+        return {}
+    out = {}
+    for name, flines in derive(src.events, src.state, level).items():
+        for line in flines:
+            check_line(line)
+        out[name] = ("".join(line + "\n" for line in flines)).encode("utf-8")
+    return out
+
+
+def _layer_facts(files: dict[str, bytes]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for name, data in files.items():
+        layer = name.split("/", 1)[0]
+        out[layer] = out.get(layer, 0) + data.count(b"\n")
+    return out
 
 
 def read_manifest(tree: str | Path) -> dict:

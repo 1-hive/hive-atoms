@@ -34,6 +34,7 @@ packages = ["src/hiveatoms"]
 [tool.hatch.build.targets.wheel.force-include]
 "atoms-map.json" = "hiveatoms/_data/atoms-map.json"
 "lib" = "hiveatoms/_data/lib"
+"side/model-families.json" = "hiveatoms/_data/side/model-families.json"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

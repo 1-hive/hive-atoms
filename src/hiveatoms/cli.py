@@ -15,7 +15,7 @@ ENV_HELP = """environment (build --live; reads only: GET /v1/state, /v1/events, 
   HIVE_URL        gateway URL: http://127.0.0.1:8470 or unix:///path/to/gateway.sock
   HIVE_ID         hive id
   HIVE_KEY_FILE   a key to sign reads with (the projector's own, class instrument)
-  HIVE_ATOMS_TREE default tree for `board` and `check`
+  HIVE_ATOMS_TREE default tree for `board`, `query`, `ask` and `check`
 """
 
 
@@ -49,6 +49,35 @@ def cmd_board(args) -> None:
     m = read_manifest(tree)
     results = evaluate(tree, [*m["layers"]["state"], *m["lib"]], "!(board)", args.engine, args.timeout)
     sys.stdout.write(format_board(rows_of(results)))
+
+
+def cmd_query(args) -> None:
+    from .query import format_rows, run_query
+    layers = args.layers.split(",") if args.layers else None
+    rows = run_query(_tree(args), args.expr, layers=layers, at=args.at, task=args.task, goal=args.goal,
+                     engine=args.engine, timeout=args.timeout, required=bool(layers))
+    sys.stdout.write(format_rows(rows, args.json))
+
+
+def cmd_ask(args) -> None:
+    from .query import NAMED, ask, format_rows
+    if args.list or not args.name:
+        for name, q in NAMED.items():
+            print(f"{name} {' '.join(a.upper() for a in q.args)}".rstrip().ljust(30), q.help)
+            print(" " * 30, "->", q.row)
+        return
+    if args.name == "board":
+        if args.args:
+            raise SystemExit("hive-atoms ask board: takes no arguments")
+        args.tree = str(_at_tree(args))
+        return cmd_board(args)
+    rows = ask(_tree(args), args.name, args.args, at=args.at, engine=args.engine, timeout=args.timeout)
+    sys.stdout.write(format_rows(rows, args.json))
+
+
+def _at_tree(args):
+    from .query import resolve_tree
+    return resolve_tree(_tree(args), args.at)
 
 
 def cmd_check(args) -> None:
@@ -103,6 +132,32 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--timeout", type=float, default=60.0, metavar="SECONDS")
     s.set_defaults(fn=cmd_board)
 
+    engines = ["cetta", "petta", "petta-1.0.4", "petta-1.1.0"]
+    s = sub.add_parser("query", help="run a MeTTa expression on a tree; one result per line, sorted",
+                       description="Runs `!(collapse EXPR)` on the tree's layers and the rule library. "
+                                   "Rows are printed one per line, sorted (the engine's order is not kept).")
+    s.add_argument("expr", metavar="EXPR", help="a MeTTa expression, e.g. '(match &self (task.status $t done) $t)'")
+    s.add_argument("--tree", metavar="DIR")
+    s.add_argument("--at", type=int, metavar="P", help="use the as-of tree at/<P>/ (built by `hive-atoms at`, D2)")
+    s.add_argument("--task", metavar="T", help="cut the log layer to task T's events")
+    s.add_argument("--goal", metavar="G", help="cut the log layer to goal G's events")
+    s.add_argument("--layers", metavar="L,...", help="layers to load: state,log,derived,side (default: all present)")
+    s.add_argument("--engine", choices=engines, default="cetta")
+    s.add_argument("--timeout", type=float, default=20.0, metavar="SECONDS")
+    s.add_argument("--json", action="store_true", help="one JSON value per line")
+    s.set_defaults(fn=cmd_query)
+
+    s = sub.add_parser("ask", help="run a named query from lib/queries.metta (--list lists them)")
+    s.add_argument("name", nargs="?", metavar="NAME")
+    s.add_argument("args", nargs="*", metavar="ARG")
+    s.add_argument("--list", action="store_true", help="list the named queries and their rows")
+    s.add_argument("--tree", metavar="DIR")
+    s.add_argument("--at", type=int, metavar="P", help="use the as-of tree at/<P>/ (D2)")
+    s.add_argument("--engine", choices=engines, default="cetta")
+    s.add_argument("--timeout", type=float, default=20.0, metavar="SECONDS")
+    s.add_argument("--json", action="store_true", help="one JSON value per line")
+    s.set_defaults(fn=cmd_ask)
+
     s = sub.add_parser("check", help="check a tree's files against its manifest and the line rules")
     s.add_argument("--tree", metavar="DIR")
     s.set_defaults(fn=cmd_check)
@@ -122,10 +177,11 @@ def main(argv: list[str] | None = None) -> None:
     from .board import BoardError
     from .build import BuildError
     from .engine import EngineError
+    from .query import QueryError
     args = build_parser().parse_args(argv)
     try:
         args.fn(args)
-    except (BuildError, EngineError, BoardError) as e:
+    except (BuildError, EngineError, BoardError, QueryError) as e:
         raise SystemExit(f"hive-atoms: {e}") from None
 
 
