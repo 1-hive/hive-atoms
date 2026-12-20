@@ -52,6 +52,6 @@ For a direct join, use:
 uv run hive-atoms query --layers state '(match &self (, (task.status $t in_review) (task.owner $t $o)) ($t $o))' --json
 ```
 
-For a historical snapshot built by D2, add `--at 100`. With D3 alone, build a separate
-snapshot using `build --from-export ... --at 100 --out /tmp/atoms-100`, then point
+For a historical snapshot, add `--at 100` to `query`/`ask`, or build one directly with
+`hive-atoms at 100 --from-export ... --out /tmp/atoms-100`, then point
 `--tree /tmp/atoms-100` at it.

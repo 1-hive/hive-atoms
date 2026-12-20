@@ -1,6 +1,6 @@
 # hive-atoms
 
-One Hive R3: the hive record as MeTTa atoms. D1–D2 build the record's folded **state layer** and append-only **log layer**, a manifest, and `lib/hive.metta` with `board`, so a MeTTa agent with no record key can inspect current state and history.
+One Hive R3: the hive record as MeTTa atoms. D1–D2 build the record's folded **state layer** and append-only **log layer**; D3 adds the **derived**, **side** and query layers. Together with a manifest and `lib/hive.metta`/`lib/queries.metta`, a MeTTa agent with no record key can inspect current state, history and named queries.
 
 - **Spec:** [`SPEC-atoms.md`](SPEC-atoms.md) (normative draft, v1.1.0). Choices the plan left open, or where D0 changed it: [`DECISIONS.md`](DECISIONS.md).
 - **Map:** [`atoms-map.json`](atoms-map.json): id fields by kind, text fields by class, for the `core`, `1-hive` and `proto-hive` profiles.
@@ -74,11 +74,12 @@ Rows are sorted by the caller; `--json` prints one JSON value per line.
 month); unreviewed tasks have no row. Attempts count unique router attempt ids, not
 repeat decisions. Spend means reported cost, not inferred missing usage.
 
-`task-history` and `unauthorised-approvals` need D2's production log layer, developed
-on a parallel branch. D3 tests use a small SPEC §13 envelope helper. `--at P` selects
-a prebuilt `at/P/` tree or a tree already at P. Without D2, use `build --at P --out DIR`
-and query that tree. `query --task T` / `--goal G` filter only explicit log links;
-state and derived facts remain the full snapshot. Missing required layers are errors.
+`task-history` and `unauthorised-approvals` need the log layer: build with `--log`, or
+with `hive-atoms tail`/`at`, which always write it. Tests exercise the same production
+builder (`tests/log_builder.py`), not a stand-in. `--at P` selects a prebuilt `at/P/`
+tree or a tree already at P. `query --task T` / `--goal G` filter only explicit log
+links; state and derived facts remain the full snapshot. Missing required layers are
+errors.
 
 The [agent skill](skills/hive-atoms/SKILL.md) explains the vocabulary, privacy levels,
 and [ten worked examples](skills/hive-atoms/references/examples.md). It is packaged

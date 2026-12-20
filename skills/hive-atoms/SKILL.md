@@ -20,7 +20,7 @@ for read-only gateway calls. Keep exports and trees outside code repositories.
 From the hive-atoms checkout (hive-record is installed from `../hive-record`):
 
 ```sh
-uv run hive-atoms build --from-export /private/log.jsonl --policy ../hive-record/policy --out /tmp/atoms --text-level none
+uv run hive-atoms build --from-export /private/log.jsonl --policy ../hive-record/policy --out /tmp/atoms --text-level none --log
 export HIVE_ATOMS_TREE=/tmp/atoms
 uv run hive-atoms check --tree /tmp/atoms
 uv run hive-atoms query '(match &self (hive.head $p) $p)'
@@ -31,7 +31,9 @@ uv run hive-atoms ask --list
 Pass `--policy` repeatedly for policy changes, or `--registry FILE --cache /private/cache`
 to resolve the export's pinned policies offline. With already authorized gateway
 credentials (`HIVE_URL`, `HIVE_ID`, `HIVE_KEY_FILE`), `build --live --out /tmp/atoms`
-reads the gateway. `build --at P` folds a prefix through hive-record's own engine.
+reads the gateway. `--log` writes the log layer that `task-history` and
+`unauthorised-approvals` need (always on for `tail` and `at`). `build --at P`, or
+`hive-atoms at P`, folds a prefix through hive-record's own engine.
 
 `query` takes one MeTTa expression in **single shell quotes** (protect `$variables`).
 The CLI wraps it in `collapse` and prints sorted rows; do not add `collapse` unless
@@ -86,9 +88,9 @@ pin paths; `all` also shows prose and external references. Withheld values look 
 Hashes are unkeyed and guessable for short labels. Respect the source's privacy
 policy; proto-hive stays at `none` until its owner chooses otherwise.
 
-The D3 build writes state and derived facts. `task-history` and
-`unauthorised-approvals` also require D2's log layer. Missing layers are errors,
-not empty answers. `query --task T` / `--goal G` slices **only log events**; state
-and derived facts still describe the full snapshot. `query --at P` and `ask --at P`
-select a prebuilt `at/P/` tree (D2), or the supplied tree if its head is P. Build a
-separate `build --at P --out DIR` snapshot when D2 is unavailable.
+The build always writes state and derived facts; the log layer needs `--log`, or
+`hive-atoms tail`/`at`, which always write it. `task-history` and
+`unauthorised-approvals` need that log layer; missing layers are errors, not empty
+answers. `query --task T` / `--goal G` slices **only log events**; state and derived
+facts still describe the full snapshot. `query --at P` and `ask --at P` select a
+prebuilt `at/P/` tree, or the supplied tree if its head is P.
