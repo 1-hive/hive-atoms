@@ -14,7 +14,7 @@ from conftest import expected_state, image_ok
 
 from hiveatoms.board import format_board, redacted_state, rows_of
 from hiveatoms.build import LIB_FILE, STATE_FILE, build, export_sources, from_export
-from hiveatoms.engine import ENGINES, EngineError, evaluate_many
+from hiveatoms.engine import ENGINES, EngineError, evaluate_many, native_bin
 from hiveatoms.fixtures import fixture_path, fixtures, last_position, policy_dir, positions
 
 pytestmark = pytest.mark.engine
@@ -23,7 +23,7 @@ ENGINE_NAMES = ["cetta", "petta-1.0.4", "petta-1.1.0"]
 
 
 def need(engine: str) -> None:
-    if not image_ok(ENGINES[engine].image):
+    if not native_bin(engine) and not image_ok(ENGINES[engine].image):
         pytest.skip(f"no image {ENGINES[engine].image} (d0/images/build.sh)")
 
 

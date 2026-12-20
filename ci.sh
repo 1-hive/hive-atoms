@@ -12,7 +12,7 @@ uv sync --locked --extra test --quiet
 step "ruff"
 uv run ruff check src tests scripts
 step "engine images (D0's Containerfiles and pins)"
-./images.sh
+if [ "${HIVE_ATOMS_LOCAL_ONLY:-0}" != 1 ]; then ./images.sh; fi
 step "atoms and text levels"
 uv run pytest tests/test_atoms.py
 step "state layer: agreement, goldens, text levels, determinism (51 fixture positions)"
@@ -24,14 +24,16 @@ uv run pytest tests/test_coverage.py
 uv run hive-atoms coverage $(ls "${HIVE_RECORD_DIR:-../hive-record}"/fixtures/*/*/expected/state@*.json | sed 's/^/--state /')
 step "board on CeTTa, PeTTa 1.0.4 and PeTTa 1.1.0"
 uv run pytest tests/test_board.py
+step "D3 named queries, temporal edges and optional real export cross-check"
+uv run pytest -rs tests/test_queries.py tests/test_query_edges.py tests/test_query_export.py
 step "real exports on this host (skipped without d0/data/)"
 uv run pytest -rs tests/test_exports.py
 step "live record, read-only (skipped unless HIVE_ATOMS_LIVE=1)"
 uv run pytest -rs tests/test_live.py
 step "the read-only seat on a scratch record (plan 5.2 form A)"
-if command -v podman >/dev/null 2>&1 && podman info >/dev/null 2>&1; then
+if [ "${HIVE_ATOMS_LOCAL_ONLY:-0}" != 1 ] && command -v podman >/dev/null 2>&1 && podman info >/dev/null 2>&1; then
   uv run python scripts/seat-demo.py
 else
-  echo "skip: scratch record needs rootless Podman"
+  echo "skip: scratch record disabled or needs rootless Podman"
 fi
 step "ci: all passed"

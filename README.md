@@ -2,7 +2,7 @@
 
 One Hive R3: the hive record as MeTTa atoms. D1–D2 build the record's folded **state layer** and append-only **log layer**, a manifest, and `lib/hive.metta` with `board`, so a MeTTa agent with no record key can inspect current state and history.
 
-- **Spec:** [`SPEC-atoms.md`](SPEC-atoms.md) (normative draft, v1.0.0). Choices the plan left open, or where D0 changed it: [`DECISIONS.md`](DECISIONS.md).
+- **Spec:** [`SPEC-atoms.md`](SPEC-atoms.md) (normative draft, v1.1.0). Choices the plan left open, or where D0 changed it: [`DECISIONS.md`](DECISIONS.md).
 - **Map:** [`atoms-map.json`](atoms-map.json): id fields by kind, text fields by class, for the `core`, `1-hive` and `proto-hive` profiles.
 - **D0** (the engine test) is in [`d0/`](d0/RESULT.md), unchanged; its images are reused.
 
@@ -51,3 +51,51 @@ Slices default to the PeTTa-safe limit of 100,000 facts. `follow --once` prints 
 `./ci.sh` runs ruff, the state layer against all 51 hive-record fixture positions (agreement, goldens, text levels, determinism), coverage, the board on CeTTa, PeTTa 1.0.4 and PeTTa 1.1.0, the real exports in `d0/data/` when present, and the read-only seat demo on a scratch record (`scripts/seat-demo.py`). `HIVE_ATOMS_LIVE=1` with `HIVE_URL`, `HIVE_ID` and `HIVE_KEY_FILE` adds the live record, read-only.
 
 Goldens: `uv run python scripts/make-goldens.py` rewrites `tests/golden/<fixture>/atoms@<pos>/`.
+
+## D3 queries
+
+The build also writes derived attempts, result rounds/standings, first-pass outcomes,
+route freshness, durations and lease deadlines, with a source-tagged model-family
+side layer. All state comes from hive-record's own fold. SPEC §14 defines each metric.
+
+```sh
+uv run hive-atoms ask --list
+uv run hive-atoms ask --tree /tmp/atoms first-pass-by 2026-12 --json
+uv run hive-atoms ask --tree /tmp/atoms review-pairs
+uv run hive-atoms ask --tree /tmp/atoms attempts-by-route
+uv run hive-atoms ask --tree /tmp/atoms goal-spend
+uv run hive-atoms query --tree /tmp/atoms --layers state '(match &self (task.status $t in_review) $t)'
+```
+
+`HIVE_ATOMS_TREE` supplies the default tree. `query`/`ask` use CeTTa by default,
+accept the same `--engine` choices as `board`, and have a 20-second default timeout.
+Rows are sorted by the caller; `--json` prints one JSON value per line.
+`first-pass-by` includes True and False (first review of the first result, by review
+month); unreviewed tasks have no row. Attempts count unique router attempt ids, not
+repeat decisions. Spend means reported cost, not inferred missing usage.
+
+`task-history` and `unauthorised-approvals` need D2's production log layer, developed
+on a parallel branch. D3 tests use a small SPEC §13 envelope helper. `--at P` selects
+a prebuilt `at/P/` tree or a tree already at P. Without D2, use `build --at P --out DIR`
+and query that tree. `query --task T` / `--goal G` filter only explicit log links;
+state and derived facts remain the full snapshot. Missing required layers are errors.
+
+The [agent skill](skills/hive-atoms/SKILL.md) explains the vocabulary, privacy levels,
+and [ten worked examples](skills/hive-atoms/references/examples.md). It is packaged
+with the library; deployment through hive-skills and runtime mounts is a separate
+integration step. The tree is a copy as of its head; only the record changes reality.
+
+D3's fixture and edge tests are included in `./ci.sh`. In an agent container with
+native CeTTa and no PeTTa images, use `HIVE_ATOMS_LOCAL_ONLY=1 ./ci.sh`; unavailable
+engines skip, and image builds / the scratch seat are omitted. The operator's full
+`./ci.sh` checks PeTTa 1.0.4 and 1.1.0 before merging.
+
+For the read-only real-record cross-check, keep the export **outside the repository**:
+
+```sh
+HIVE_ATOMS_QUERY_EXPORT=/private/1-hive.jsonl uv run pytest -rs tests/test_query_export.py
+```
+
+This compares first-pass rows to result/review events, unique attempts to routing
+decisions, and goal spend to the fold and sums of cost extensions. Optional
+`HIVE_ATOMS_QUERY_REPORT=/private/check.json` writes aggregate evidence outside git.

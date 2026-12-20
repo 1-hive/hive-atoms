@@ -54,3 +54,43 @@ Choices made while building D1 where the plan (`r3-plan-fable-2026-12-17.md`) wa
 30. **Slices default to 100,000 facts.** This applies the D0 PeTTa safety cap even when a caller forgets to name one; callers may choose a smaller cap.
 31. **Live event typing uses the policy resolved for the state build.** Offline exports use the policy in force at each event. Resolving every historical live policy pin would require materializing the registry; a live deployment should provide the pinned policy tree and rebuild after policy changes.
 32. **Incremental tree identity is immutable.** `tail` refuses a different hive, record generation, text level or atom map, and refuses a live head behind the tree. A restore or configuration change is rebuilt into a new tree and swapped by the operator, as plan §2.3 requires; old sealed segments are never relabelled or combined with the new history.
+
+## D3: queries and derived evidence
+
+33. **Attempts are unique router attempt ids, not route decisions.** Repeat decisions
+    use the latest route attributes, while the span starts at the first decision.
+    Spans end at the next attempt of the same task and role. Outcome is the latest
+    observed relevant event; costs sum reported extensions in that span. Legacy
+    work without a route decision does not acquire a synthetic attempt. Unknown
+    id shapes get an unknown role. See SPEC §14.1 for exact event/dimension rules.
+34. **First pass means the first review of the first result.** The denominator is
+    tasks whose first result has a review, month is that review's UTC month, and
+    needs_information counts as False. `first-pass-by` returns True and False so
+    callers can calculate a rate. `first-passes` is the all-month form.
+35. **Accepted means task.closed.** A passed review is a separate standing. Every
+    standing has its triggering position; `standing-now` is the latest one.
+    These are log observations, not a second fold or a legality decision.
+36. Event `ext.model` wins for author/reviewer attribution, then the routing decision
+    in force at that event's position, then `unknown`. No actor-name guesses and no
+    future decision leaking into past results. Model families are explicit side
+    metadata, source-tagged and digested; they never establish authority.
+37. `unauthorised-approvals` is a missing-cause audit, not a verdict. It checks
+    goal approval/acceptance, proposal approval and exception grant. External-only
+    links remain candidates. A cause event suppresses a row but proves no authority.
+38. Canary freshness means any recorded canary after the last table pin, regardless
+    of verdict; `route.canary-status` supplies the verdict. With no pin there is no
+    baseline, hence no lapsed row. Lease candidates are owned assigned/in_progress
+    tasks, using assigned_at/check-in activity respectively, and strict lateness.
+39. `query` wraps one expression in collapse; Python orders and formats rows and
+    handles counts/sums outside MeTTa. `ask` uses explicit required layers. Missing
+    history produces an error. Log slicing leaves state/derived layers whole and
+    does not infer goal membership from task state. As-of queries select complete
+    prebuilt snapshots; D2 supplies their builder and production log facts.
+40. The skill is shipped in `skills/hive-atoms/` and the wheel. Registering it through
+    hive-skills and mounting trees in runtime task containers need their own allowed
+    repository scope; this order permits changes only to hive-atoms. The report
+    names those integration steps for the operator rather than modifying R4/runtime.
+41. `HIVE_ATOMS_LOCAL_ONLY=1 ./ci.sh` runs installed engines without building images
+    or starting a scratch seat. The default full CI remains unchanged in intent;
+    the operator must run it with both PeTTa versions before merging. Native CeTTa
+    now participates in the existing board tests as well as D3 tests.

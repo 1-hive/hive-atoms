@@ -5,14 +5,51 @@
     "hiverecord": "1.7.0"
   },
   "facts": {
+    "derived": 13,
     "log": 0,
+    "side": 3,
     "state": 170
   },
   "files": {
+    "derived/attempts.metta": {
+      "bytes": 0,
+      "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0
+    },
+    "derived/durations.metta": {
+      "bytes": 0,
+      "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0
+    },
+    "derived/leases.metta": {
+      "bytes": 0,
+      "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0
+    },
+    "derived/results.metta": {
+      "bytes": 465,
+      "digest": "sha256:60b721a7dc08dd26745a9f0430a0926e9ebd567b1264215f9d23bda0e1e2818c",
+      "lines": 13
+    },
+    "derived/routes.metta": {
+      "bytes": 0,
+      "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0
+    },
     "lib/hive.metta": {
       "bytes": 2137,
       "digest": "sha256:5f0ab0eddd8dc5e09a91b1950e4732ae6e0592a0c9de726876d8aa5b5836bb77",
       "lines": 20
+    },
+    "lib/queries.metta": {
+      "bytes": 2173,
+      "digest": "sha256:95321bcf463da99263d2ace7788314e81a370d3a2eeff73786408e0978dbd75c",
+      "lines": 18
+    },
+    "side/model-families.metta": {
+      "bytes": 247,
+      "digest": "sha256:a7860b4c44e073cb78e109194ebeb45e2f88eded5aa26cafa3f7e08161f49f78",
+      "lines": 3
     },
     "state/head.metta": {
       "bytes": 7633,
@@ -24,16 +61,25 @@
   "head": 25,
   "hive": "fixture",
   "layers": {
-    "derived": [],
+    "derived": [
+      "derived/attempts.metta",
+      "derived/results.metta",
+      "derived/routes.metta",
+      "derived/durations.metta",
+      "derived/leases.metta"
+    ],
     "log": [],
     "mem": [],
-    "side": [],
+    "side": [
+      "side/model-families.metta"
+    ],
     "state": [
       "state/head.metta"
     ]
   },
   "lib": [
-    "lib/hive.metta"
+    "lib/hive.metta",
+    "lib/queries.metta"
   ],
   "policies_seen": [
     {
@@ -56,6 +102,14 @@
     "events": 25,
     "from": "export",
     "log_digest": "sha256:070397caf39895b2033fc62a4f6839fddf61299e500e19196fe192ce00d2d083"
+  },
+  "sources": {
+    "derived/attempts.metta": "log",
+    "derived/durations.metta": "log",
+    "derived/leases.metta": "state",
+    "derived/results.metta": "log",
+    "derived/routes.metta": "log",
+    "side/model-families.metta": "side/model-families.json"
   },
   "spec": "1.1.0",
   "text_level": "all",
