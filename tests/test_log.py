@@ -6,11 +6,12 @@ builds, the text-level test, determinism, and sealed-segment resume (SPEC-atoms 
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
 
-from hiveatoms.build import build_tree_from_export
+from hiveatoms.build import BuildError, build_tree_from_export, check_tree, from_export, tail_once
 from hiveatoms.fixtures import fixture_path, fixtures, last_position, policy_dir, positions
 from hiveatoms.log import append_log, scan_log_tree
 from hiveatoms.mapping import AtomsMap, Typer
@@ -28,6 +29,39 @@ def tree_at(tmp: Path, name: str, pos: int, level: str = "all") -> Path:
     out = tmp / f"{name.replace('/', '_')}@{pos}-{level}"
     build_tree_from_export(str(fixture_path(name) / "log.jsonl"), [str(policy_dir())], out, at=pos, level=level)
     return out
+
+
+def fake_live(name: str = "1-hive/goal-happy-path", *, generation: str = "gen-1",
+              at: int | None = None):
+    """A read-only client with one coherent state/event generation."""
+    from hiverecord.canonical import loads
+
+    at = at or last_position(name)
+    src = from_export(str(fixture_path(name) / "log.jsonl"), [str(policy_dir())], at=at)
+    events = [loads(raw) for raw in (fixture_path(name) / "log.jsonl").read_bytes().splitlines()
+              if raw.strip() and loads(raw)["position"] <= at]
+
+    class FakeClient:
+        def __init__(self):
+            self.generation = generation
+
+        def state(self, requested_at=None):
+            assert requested_at is None
+            return deepcopy(src.state)
+
+        def all_events(self, after=0, **filters):
+            for event in events:
+                if event["position"] <= after:
+                    continue
+                if any(event.get(key) != value for key, value in filters.items()):
+                    continue
+                yield deepcopy(event)
+
+    return FakeClient()
+
+
+def tree_files(tree: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(tree)): p.read_bytes() for p in tree.rglob("*") if p.is_file()}
 
 
 def test_every_fixture_position_is_covered():
@@ -133,6 +167,69 @@ def test_idle_incremental_update_keeps_feed_in_manifest(tmp_path):
     assert m2["files"]["feed/events.jsonl"] == m["files"]["feed/events.jsonl"]
 
 
+def test_tail_rejects_text_level_change_without_relabelling_plaintext(tmp_path):
+    """A text level is a whole-tree property: tail must never claim ``none`` while
+    retaining sealed/open bytes written at ``all`` (SPEC 8.2)."""
+    out = tmp_path / "tree"
+    client = fake_live()
+    tail_once(out, level="all", client=client)
+    before = tree_files(out)
+    assert b'"' in before["log/open.metta"]
+
+    with pytest.raises(BuildError, match=r"cannot change.*text level"):
+        tail_once(out, level="none", client=client)
+
+    assert tree_files(out) == before
+    assert json.loads((out / "manifest.json").read_text())["text_level"] == "all"
+
+
+def test_tail_rejects_generation_change_before_combining_histories(tmp_path):
+    """A restore may have a lower head; its state must never be combined with the
+    prior generation's later log (plan 2.3 STALE_GENERATION rule)."""
+    out = tmp_path / "tree"
+    tail_once(out, level="all", client=fake_live(generation="gen-old"))
+    before = tree_files(out)
+
+    with pytest.raises(BuildError, match="record generation changed"):
+        tail_once(out, client=fake_live(generation="gen-new", at=17))
+
+    assert tree_files(out) == before
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert manifest["generation"] == "gen-old"
+    assert manifest["head"] == last_position("1-hive/goal-happy-path")
+
+
+def test_tail_rejects_same_generation_head_rollback(tmp_path):
+    out = tmp_path / "tree"
+    tail_once(out, level="all", client=fake_live(generation="gen-1"))
+    before = tree_files(out)
+    with pytest.raises(BuildError, match="live head 17 is behind"):
+        tail_once(out, client=fake_live(generation="gen-1", at=17))
+    assert tree_files(out) == before
+
+
+def test_resume_requires_the_first_new_event_to_be_next(tmp_path):
+    from hiveatoms.log import LogTree
+
+    resume = LogTree([], b"", 4, {}, set())
+    with pytest.raises(ValueError, match="events out of order: 6 after 4"):
+        append_log(tmp_path, [{"position": 6}], lambda event: None, "none", resume=resume)
+
+
+def test_check_accepts_jsonl_feed_and_checks_manifest_counts(tmp_path):
+    tree = tree_at(tmp_path, "1-hive/goal-happy-path", 24)
+    assert check_tree(tree) == []
+
+    manifest_path = tree / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["files"]["feed/events.jsonl"]["bytes"] += 1
+    manifest["files"]["feed/events.jsonl"]["lines"] += 1
+    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    problems = check_tree(tree)
+    assert "feed/events.jsonl: byte count differs from the manifest" in problems
+    assert "feed/events.jsonl: line count differs from the manifest" in problems
+
+
 def test_segments_seal_at_a_thousand_and_are_never_rewritten(tmp_path):
     amap = AtomsMap()
     typer = Typer(amap, None)
@@ -228,6 +325,10 @@ def test_slicing_by_task_and_position(tmp_path):
     want_g1 = {11, 12, 13, 18, 27, 28}
     kept_positions = {_position_of(ln) for ln in by_goal if _position_of(ln) is not None}
     assert kept_positions == want_g1, f"slice by goal kept {kept_positions}, want {want_g1}"
+
+    by_task_and_goal = slice_lines(lines, task="t1", goal="g1")
+    kept_positions = {_position_of(ln) for ln in by_task_and_goal if _position_of(ln) is not None}
+    assert kept_positions == want_t1 & want_g1 == {13}
 
     ranged = slice_lines(lines, after=5, before=10)
     positions_kept = {_position_of(ln) for ln in ranged if _position_of(ln) is not None}

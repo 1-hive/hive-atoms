@@ -272,7 +272,7 @@ def append_log(out: Path, events: Iterable[dict], typer_of, level: str,
         p = ev["position"]
         if p <= resume.through:
             continue
-        if p != head + 1 and head != resume.through:
+        if p != head + 1:
             raise ValueError(f"events out of order: {p} after {head}")
         lines = encode_event(ev, typer_of(ev), level, pos_of, described)
         buf.extend(lines)
@@ -336,16 +336,22 @@ def slice_lines(lines: Iterable[str], *, task: str | None = None, goal: str | No
     raw = list(lines)
     wanted: set[int] | None = None
     if task is not None or goal is not None:
-        wanted = set()
+        task_positions: set[int] = set()
+        goal_positions: set[int] = set()
         want_task, want_goal = f"task:{task}" if task is not None else None, f"goal:{goal}" if goal is not None else None
         for line in raw:
             f = _ev_fields(line)
             if f is None:
                 continue
             pred, pos, val = f
-            if (pred == "ev-task" and val.rstrip(")") == want_task) or \
-               (pred == "ev-goal" and val.rstrip(")") == want_goal):
-                wanted.add(pos)
+            if pred == "ev-task" and val.rstrip(")") == want_task:
+                task_positions.add(pos)
+            if pred == "ev-goal" and val.rstrip(")") == want_goal:
+                goal_positions.add(pos)
+        if task is not None and goal is not None:
+            wanted = task_positions & goal_positions
+        else:
+            wanted = task_positions if task is not None else goal_positions
 
     def kept_position(pos: int) -> bool:
         if after is not None and pos <= after:

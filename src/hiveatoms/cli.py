@@ -138,7 +138,7 @@ def cmd_check(args) -> None:
         print(p)
     if problems:
         raise SystemExit(1)
-    print("ok: every file matches the manifest and every line is one balanced form")
+    print("ok: every file matches the manifest and its declared format")
 
 
 def cmd_read_state(args) -> None:

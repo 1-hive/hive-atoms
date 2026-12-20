@@ -23,7 +23,7 @@ HIVE_URL=http://127.0.0.1:8470 HIVE_ID=1-hive HIVE_KEY_FILE=~/.config/hive/atoms
   uv run hive-atoms build --live --out /tmp/atoms --text-level all [--at P]
 
 uv run hive-atoms board --tree /tmp/atoms [--engine cetta|petta|petta-1.0.4|petta-1.1.0]
-uv run hive-atoms check --tree /tmp/atoms      # digests and line rules
+uv run hive-atoms check --tree /tmp/atoms      # manifest metadata, MeTTa, and the JSONL feed
 uv run hive-atoms read-state --tree /tmp/atoms # the fold state read back (JSON)
 uv run hive-atoms coverage                     # fields atoms-map.json doesn't type
 ```
@@ -37,7 +37,7 @@ uv run hive-atoms at 24 --from-export log.jsonl --policy ../hive-record/policy -
 uv run hive-atoms at --basis-of 25 --from-export log.jsonl --policy ../hive-record/policy --out /tmp/atoms/at/basis-25
 ```
 
-For a live projector, run `hive-atoms tail --tree /srv/atoms/1-hive` repeatedly. It appends event facts, seals each 1,000-position segment without rewriting it, refreshes state from the record's fold, writes `feed/events.jsonl`, and replaces the manifest last. Readers can use:
+For a live projector, run `hive-atoms tail --tree /srv/atoms/1-hive` repeatedly. It appends event facts, seals each 1,000-position segment without rewriting it, refreshes state from the record's fold, writes `feed/events.jsonl`, and replaces the manifest last. A tree's hive, generation, text level and atom map are immutable: after a restore or configuration change, build a new tree and swap it in rather than mixing histories or relabelling sealed bytes. Readers can use:
 
 ```bash
 uv run hive-atoms slice --tree /srv/atoms/1-hive --task r3-d2-log --after 3000 --out /tmp/task-log.metta

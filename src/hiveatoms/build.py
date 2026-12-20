@@ -281,7 +281,7 @@ def read_manifest(tree: str | Path) -> dict:
 
 
 def check_tree(tree: str | Path) -> list[str]:
-    """Problems with a tree: digests that don't match, lines that break the form rules."""
+    """Problems with a tree: manifest metadata and the format of every named file."""
     tree = Path(tree)
     m = read_manifest(tree)
     problems = []
@@ -293,7 +293,39 @@ def check_tree(tree: str | Path) -> list[str]:
         data = p.read_bytes()
         if digest(data) != entry["digest"]:
             problems.append(f"{name}: digest differs from the manifest")
-        for i, line in enumerate(data.decode("utf-8").splitlines(), 1):
+        if len(data) != entry["bytes"]:
+            problems.append(f"{name}: byte count differs from the manifest")
+        if data.count(b"\n") != entry["lines"]:
+            problems.append(f"{name}: line count differs from the manifest")
+        if data and not data.endswith(b"\n"):
+            problems.append(f"{name}: no final LF")
+        try:
+            lines = data.decode("utf-8").splitlines()
+        except UnicodeDecodeError as e:
+            problems.append(f"{name}: not UTF-8: {e}")
+            continue
+        if name == "feed/events.jsonl":
+            from .feed import validate_entry
+            prior_position = 0
+            for i, line in enumerate(lines, 1):
+                try:
+                    feed_entry = validate_entry(json.loads(line))
+                    if feed_entry["position"] != prior_position + 1:
+                        raise ValueError(
+                            f"feed position {feed_entry['position']} does not follow {prior_position}"
+                        )
+                    for j, fact_line in enumerate(feed_entry["facts"], 1):
+                        try:
+                            check_line(fact_line)
+                        except ValueError as e:
+                            raise ValueError(f"fact {j}: {e}") from e
+                    prior_position = feed_entry["position"]
+                except (json.JSONDecodeError, ValueError) as e:
+                    problems.append(f"{name}:{i}: {e}")
+            if lines and prior_position != m["head"]:
+                problems.append(f"{name}: ends at {prior_position}, manifest head is {m['head']}")
+            continue
+        for i, line in enumerate(lines, 1):
             try:
                 check_line(line)
             except ValueError as e:
@@ -385,14 +417,45 @@ def tail_once(tree: str | Path, *, level: str | None = None, amap: AtomsMap | No
     prior = read_manifest(out) if (out / "manifest.json").is_file() else None
     if level is None:
         level = prior["text_level"] if prior else "none"
+    elif prior and level != prior["text_level"]:
+        raise BuildError(
+            f"cannot change an incremental tree's text level from {prior['text_level']} to {level}; "
+            "build a new tree"
+        )
     resume = scan_log_tree(out)
+    if prior:
+        if prior["head"] != resume.through:
+            raise BuildError(
+                f"manifest head {prior['head']} does not match log head {resume.through}; refusing to append"
+            )
+        if prior["atoms_map"] != amap.digest:
+            raise BuildError("the atom map differs from the incremental tree; build a new tree")
     src = from_live(client=c, policy_dirs=policy_dirs, registry=registry, cache=cache)
     hive = src.state.get("hive") or {}
     head = hive.get("head", 0)
+    if prior:
+        if prior["hive"] != hive.get("hive"):
+            raise BuildError(
+                f"tree belongs to hive {prior['hive']!r}, live source is {hive.get('hive')!r}; refusing to append"
+            )
+        if prior["generation"] != src.generation:
+            raise BuildError(
+                f"record generation changed from {prior['generation']!r} to {src.generation!r}; "
+                "rebuild into a new tree"
+            )
+        if head < prior["head"]:
+            raise BuildError(f"live head {head} is behind tree head {prior['head']}; refusing to append")
     policy = src.policy if src.policy is not None else default_typing_policy(src.state)
     typer = Typer(amap, policy)
     events = live_events_with_policy(c, policy, after=resume.through, upto=head)
     log_result = append_log(out, (ev for ev, _ in events), lambda ev: typer, level, resume=resume)
+    if log_result["head"] != head:
+        raise BuildError(f"event stream ends at {log_result['head']}, but live state is at {head}")
+    if c.generation != src.generation:
+        raise BuildError(
+            f"record generation changed while tailing from {src.generation!r} to {c.generation!r}; "
+            "rebuild into a new tree"
+        )
     return build(src, out, level=level, amap=amap, log=log_result)
 
 
