@@ -92,7 +92,7 @@ def cmd_tail(args) -> None:
     from .mapping import AtomsMap
     m = tail_once(args.tree, level=args.text_level, amap=AtomsMap(args.map) if args.map else None,
                  policy_dirs=args.policy, registry=args.registry, cache=args.cache)
-    print(f"{args.tree}: now at {m['head']}, {m['facts']['log']} new log facts this update")
+    print(f"{args.tree}: now at {m['head']}, {m['facts']['log']} log facts in all")
 
 
 def cmd_follow(args) -> None:
