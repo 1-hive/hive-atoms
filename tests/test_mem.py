@@ -195,3 +195,62 @@ def test_manifest_spec_matches_the_spec_document():
     m = json.loads((FIXTURE.parent.parent / "golden" / "core" / "happy-path" / "atoms@14" / "manifest.json")
                    .read_text())
     assert f"Version **{m['spec']}**" in spec
+
+
+# --------------------------------------------------------------------------- review 1, R1
+NESTED_WITHHELD_BAD = [
+    "(note (withheld text $hash 3))",
+    "(note (withheld $scheme h:0000000000000000 3))",
+    "(note (withheld !eval h:0000000000000000 3))",
+    "(withheld $scheme h:0000000000000000 3)",
+    "(note (withheld text h:00000000 3))",
+    "(note (withheld text h:0000000000000000 -1))",
+    "(note (withheld Text h:0000000000000000 3))",
+    "(note (a (b (withheld text $deep 3))))",
+]
+
+
+def _pinned_journal(tmp: Path, first: bytes, second: bytes) -> tuple[list[dict], Path]:
+    """The fixture's assert and supersede, re-pinned to two given claim files."""
+    import hashlib
+
+    from hiverecord.canonical import digest
+    files = tmp / "files"
+    (files / "claims").mkdir(parents=True)
+    evs = events()[:2]
+    for ev, name, data in ((evs[0], "claims/a.metta", first), (evs[1], "claims/b.metta", second)):
+        (files / name).write_bytes(data)
+        ev["refs"] = [{"rel": "memory", "pin": {
+            "commit_oid": "sha1:" + "0" * 40, "content_digest": digest(data), "kind": "file", "mode": "100644",
+            "object_oid": "sha1:" + hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest(),
+            "path": name, "repository": "mem-fixture", "version": 1}}]
+    return evs, files
+
+
+@pytest.mark.parametrize("level", ["none", "labels", "all"])
+@pytest.mark.parametrize("via", ["assert", "supersede"])
+@pytest.mark.parametrize("bad", NESTED_WITHHELD_BAD)
+def test_nested_withheld_forms_are_checked_like_any_atom(tmp_path, bad, via, level):
+    """A variable or '!' inside a nested withheld form, or a malformed one, refuses the
+    claim file through either event that pins one, at every level; no tree is written."""
+    good = b"(observation task:t1 review-rounds 2)\n"
+    line = f"(observation task:t1 ok)\n{bad}\n".encode()
+    evs, files = _pinned_journal(tmp_path, line if via == "assert" else good, line if via == "supersede" else good)
+    with pytest.raises(MemError):
+        fold(evs, directory_resolver(files), level)
+    out = tmp_path / "tree"
+    with pytest.raises(BuildError):
+        build_mem_tree(evs, directory_resolver(files), out, level=level)
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("level", ["none", "labels", "all"])
+def test_well_formed_nested_withheld_forms_and_strings_stay_valid(tmp_path, level):
+    evs, files = _pinned_journal(tmp_path, b'(note (withheld text h:0123456789abcdef 3) "x")\n',
+                                 b"(note (withheld telegram h:fedcba9876543210 31))\n")
+    build_mem_tree(evs, directory_resolver(files), tmp_path / "t", level=level)
+    lines = (tmp_path / "t" / MEM_FILE).read_text().splitlines()
+    shown = '"x"' if level == "all" else "(withheld text h:2d711642b726b044 1)"
+    assert f"(mem claim:c1 (note (withheld text h:0123456789abcdef 3) {shown}))" in lines
+    assert "(mem claim:c2 (note (withheld telegram h:fedcba9876543210 31)))" in lines
+    assert check_tree(tmp_path / "t") == []

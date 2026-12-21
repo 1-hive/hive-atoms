@@ -28,7 +28,21 @@ from pathlib import Path
 
 from hiverecord.canonical import digest
 
-from .atoms import ID_RULE, Atom, Expr, ParseError, Sym, Text, Withheld, check_line, fact, parse_all, text
+from .atoms import (
+    ID_RULE,
+    Atom,
+    Expr,
+    ParseError,
+    Sym,
+    Text,
+    Withheld,
+    check_line,
+    fact,
+    parse_all,
+    render,
+    text,
+    tokens,
+)
 from .state import pin_id
 
 PREFIX = "memory."
@@ -57,15 +71,42 @@ def is_memory(ev: dict) -> bool:
 
 
 # --------------------------------------------------------------------------- one atom
+_WITHHELD_SCHEME = re.compile(r"^(text|[a-z][a-z0-9+.-]{0,31})$")
+_WITHHELD_HASH = re.compile(r"^h:[0-9a-f]{16}$")
+
+
 def _check_atom(a: Atom, where: str) -> None:
+    """Every parsed representation is checked: symbols, expressions, and the fields of
+    a nested withheld form (the parser turns ``(withheld A B N)`` into its own value,
+    so its fields are not symbols of an expression)."""
     if isinstance(a, Sym):
-        if a.name.startswith("$"):
-            raise MemError(f"{where}: a variable ({a.name}): a claim holds ground atoms only")
-        if a.name.startswith("!"):
-            raise MemError(f"{where}: '!' (evaluation) is not data")
+        _check_symbol(a.name, where)
+    elif isinstance(a, Withheld):
+        _check_symbol(a.scheme, where)
+        _check_symbol(a.hash, where)
+        if not _WITHHELD_SCHEME.match(a.scheme) or not _WITHHELD_HASH.match(a.hash) \
+                or isinstance(a.length, bool) or a.length < 0:
+            raise MemError(f"{where}: not a well-formed (withheld <scheme> h:<16 hex> <length>)")
     elif isinstance(a, Expr):
         for x in a.items:
             _check_atom(x, where)
+    elif not isinstance(a, int | Text):
+        raise MemError(f"{where}: not an atom of a claim: {a!r}")
+
+
+def _check_symbol(name: str, where: str) -> None:
+    if name.startswith("$"):
+        raise MemError(f"{where}: a variable ({name}): a claim holds ground atoms only")
+    if name.startswith("!"):
+        raise MemError(f"{where}: '!' (evaluation) is not data")
+
+
+def _check_rendered(line: str, where: str) -> None:
+    """A second, representation-free check of what is written: outside strings, no
+    token of the rendered fact starts with ``$`` or ``!``."""
+    for tok in tokens(line):
+        if isinstance(tok, str) and tok not in "()" and tok[0] in "$!":
+            raise MemError(f"{where}: {tok!r} in a claim: a claim holds ground atoms only")
 
 
 def _relevel(a: Atom, level: str) -> Atom:
@@ -99,7 +140,9 @@ def claim_atoms(data: bytes, level: str, where: str = "claim") -> list[Atom]:
         if len(forms) != 1 or not isinstance(forms[0], Expr) or isinstance(forms[0], Withheld):
             raise MemError(f"{at}: not one expression")
         _check_atom(forms[0], at)
-        out.append(_relevel(forms[0], level))
+        atom = _relevel(forms[0], level)
+        _check_rendered(render(atom), at)
+        out.append(atom)
     if not out:
         raise MemError(f"{where}: no atoms")
     return out
@@ -209,6 +252,7 @@ def claim_lines(claims: list[Claim]) -> list[str]:
         check_line(line)
         if not line.startswith("(mem"):
             raise MemError(f"not a mem fact: {line[:80]}")
+        _check_rendered(line, "mem layer")
     return lines
 
 

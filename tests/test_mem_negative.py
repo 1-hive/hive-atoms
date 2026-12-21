@@ -144,6 +144,8 @@ def test_an_engine_finds_no_bare_record_fact(tmp_path, vocabulary, engine):
     "!(task.status task:t1 done)",
     "(task.status $t done)",
     "task.status",
+    "(note (withheld text $hash 3))",
+    "(note (withheld !eval h:0000000000000000 3))",
 ])
 def test_break_out_forms_are_refused(tmp_path, line):
     evs, files = journal(tmp_path, ["(fine claim)", line])

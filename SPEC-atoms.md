@@ -548,7 +548,7 @@ a decision after it, and no canary after it. `goal-spend` reads folded spend.
 
 A claim id follows the record's id pattern (`^[a-z0-9][a-z0-9._-]{0,63}$`) and is written `claim:<id>`. Other `data` fields (a reason) are allowed; they reach the log layer as `memory.<type>.<path>` facts like any event's data (§13), never the `mem` layer. hive-record's fold refuses event types its policy lacks, so a record can hold these only after R10's amendment adds them; until then the projector meets them only in a local journal (the D5 fixture).
 
-**Claim files.** A committed `.metta` file, pinned by the event: UTF-8, one **ground expression** per non-empty line (no variable, no `!`, no `;` comment, no second form on a line, no bare symbol, number or string). Anything else refuses the whole file. Its strings are agent text: class `prose` (§8), withheld below `all`.
+**Claim files.** A committed `.metta` file, pinned by the event: UTF-8, one **ground expression** per non-empty line (no variable, no `!`, no `;` comment, no second form on a line, no bare symbol, number or string). A nested `(withheld <scheme> h:<16 hex> <length>)` is allowed only well formed (§8.3), and its fields are checked like any symbol. Anything else refuses the whole file. Its strings are agent text: class `prose` (§8), withheld below `all`.
 
 **The fold.** `mem/claims.metta`, claims by source position; per claim:
 

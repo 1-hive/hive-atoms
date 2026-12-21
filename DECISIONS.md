@@ -137,6 +137,10 @@ Choices made while building D1–D5 where the plan (`r3-plan-fable-2026-12-17.md
 49. **A claim file is parsed and re-rendered, never copied.** One ground expression per
     non-empty line; a variable, `!`, a `;` comment, a second form, a bare atom or a bad
     string refuses the whole file. Strings are class `prose`, withheld below `all`.
+    Every parsed representation is checked, including the fields of a nested withheld
+    form, which must be well formed (review 1, R1: `(withheld text $hash 3)` had slipped
+    through as a parsed withheld value); the rendered fact is checked again, token by
+    token, for `$` and `!`.
 50. A move the convention doesn't allow (re-assert, supersede/promote/retract an
     unknown, superseded or retracted claim, an unknown `memory.` type, a changed pinned
     file) refuses the fold, and the build. R10's legality rules belong in the record's
