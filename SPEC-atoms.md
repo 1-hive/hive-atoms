@@ -1,10 +1,10 @@
 # hive-atoms: the hive record as MeTTa atoms — Specification
 
-Version **1.1.0** (draft for review) · 2026-12-20 · One Hive R3, deliverables D1–D3
+Version **1.2.0** (draft for review) · 2026-12-21 · One Hive R3, deliverables D1–D3 and D5
 
 This document is normative for `hive-atoms` 0.1 and for any tool that writes or reads an atom tree. It follows the R3 plan (`one-hive-docs/r3-plan-fable-2026-12-17.md` §2) as amended by the D0 engine test (`d0/RESULT.md`). Where they disagree, D0 wins; every such choice, and every choice the plan left open, is listed in `DECISIONS.md`.
 
-**Built in D1–D3:** the state, log, derived and side layers, the manifest, the rule libraries with `board` and named queries, `atoms-map.json`, as-of trees, slicing, the keyless feed, query/ask, and the agent skill. **Specified here but not built:** the `mem` layer (§14, R10).
+**Built in D1–D3:** the state, log, derived and side layers, the manifest, the rule libraries with `board` and named queries, `atoms-map.json`, as-of trees, slicing, the keyless feed, query/ask, and the agent skill. **D5 (the hooks for R9 and R10):** `replay-feed` (§13.1), the no-future-leak property (§10.4), and the `mem` layer convention with its fold (§14.6). **Not built here:** R9's replay engine and R10's memory writer; no record can hold a `memory.*` event before R10's amendment to hive-record's policy.
 
 ---
 
@@ -48,9 +48,9 @@ model:claude-opus-5-5   pin:9f2c41d07a3e5b10   repo:mtg-player   event:01a05ceb-
 | `idem` | idempotency keys | `task` | tasks |
 | `mode` | git file modes in pins (`mode:100644`) | `version` | gateway versions |
 | `model` | model names (A7 `ext.model`, router models) | `via` | channel attribution (`X-Hive-Via`) |
-| `pin` | pins (§7.5) | | |
+| `pin` | pins (§7.5) | `claim` | memory claims (§14.6; D5) |
 
-New kinds MAY be added (a minor version, §15). The prefixes `h` (text hashes, §8.3) and `mem` (R10, §14) are reserved and MUST NOT be used as kinds.
+New kinds MAY be added (a minor version, §15). The prefixes `h` (text hashes, §8.3) and `mem` (R10, §14.6) are reserved and MUST NOT be used as kinds. Predicate names `mem` and `mem-…` belong to the `mem` layer alone: no record, derived or side predicate and no library head may use them (§14.6, tested).
 
 **Entity subjects.** Each entity of the fold state is named by its kind and its key: the kind comes from `atoms-map.json`'s `entities` table (collection → kind: `tasks` → `task`). The record's id pattern (`^[a-z0-9][a-z0-9._-]{0,63}$`) guarantees subjects pass the id rule; a key that does not is an error, not a fallback.
 
@@ -66,7 +66,7 @@ A tree has layers. Each layer is a set of files with one source; the manifest na
 | `log` | One group of facts per event | The log | **D2** (§13) |
 | `derived` | Attempts, review rounds, standing, durations | Computed from `log` + `state` | D3 (§14) |
 | `side` | Model families, skills registry, router log digests | Named files outside the record; never authoritative | D3 (§14) |
-| `mem` | Agent-asserted knowledge | `memory.*` events and the files they pin | Reserved for R10 (§14) |
+| `mem` | Agent-asserted knowledge, wrapped | `memory.*` events and the files they pin | **D5:** convention and fold (§14.6); written by R10 |
 
 **The fold is always the record's own.** A writer MUST take the state from `GET /v1/state?at=p` or from hive-record's standalone fold over an export (`hiverecord.engine.Engine`, as `hive fold` uses). It MUST NOT implement a second fold.
 
@@ -81,7 +81,7 @@ A tree has layers. Each layer is a set of files with one source; the manifest na
   lib/hive.metta        the rule library (§12)
 ```
 
-D2 adds `log/`, `at/<p>/` and `feed/`; D3 adds `derived/` and `side/` (plan §2.3). Files are UTF-8, one form per line, LF line ends, with a final LF.
+D2 adds `log/`, `at/<p>/` and `feed/`; D3 adds `derived/` and `side/` (plan §2.3); D5 adds `mem/` (§14.6). Files are UTF-8, one form per line, LF line ends, with a final LF.
 
 ### 5.2 Writing
 
@@ -92,12 +92,12 @@ Each file is written to a temporary name and renamed into place; **the manifest 
 | Field | Meaning |
 |---|---|
 | `schema` | `"hive-atoms.manifest/1"` |
-| `spec` | This document's version, `"1.0.0"` |
+| `spec` | This document's version (`"1.2.0"`) |
 | `hive`, `profile` | From the fold state's `hive` |
 | `generation` | The record's generation when read live (SPEC.md §17.3); `null` for an export |
 | `head` | The position the state layer reflects |
 | `text_level` | `none`, `labels` or `all` (§8.2) |
-| `source` | `{"from": "live"}`, or `{"from": "export", "events": n, "log_digest": "sha256:…"}` (digest of the canonical JSONL prefix folded) |
+| `source` | `{"from": "live"}`, or `{"from": "export", "events": n, "log_digest": "sha256:…"}` (digest of the canonical JSONL prefix folded), or for a mem-only tree `{"from": "memory-journal", "events": n, "log_digest": …}` (§14.6) |
 | `policy` | The policy pin in force at `head` (the fold's `hive.policy`) |
 | `policies_seen` | `[{position, pin}]`: every policy pinned by `hive.initialized` and `hive.policy_changed` up to `head`, as pin ids |
 | `typing_policy` | Digest of the policy tree used to type event data (§6.3), or `null` |
@@ -106,7 +106,7 @@ Each file is written to a temporary name and renamed into place; **the manifest 
 | `lib` | The rule library files |
 | `files` | `{path: {bytes, digest, lines}}` for every file |
 | `facts` | `{layer: count}` |
-| `sources` | `{file: source}` for derived and side files: `log`, `state`, or a side-source path |
+| `sources` | `{file: source}` for derived, side and mem files: `log`, `state`, a side-source path, or `memory` (§14.6) |
 | `builder` | `{hiveatoms, hiverecord}` versions |
 
 The manifest MUST NOT hold anything that varies between two builds of the same input (no wall-clock time, no host name, no URL): determinism (§10.1) covers it byte for byte.
@@ -149,7 +149,7 @@ So a new amendment can never break a writer or leak text; at worst a new string 
 
 ### 7.1 Atoms
 
-A value is an integer, a symbol, a string (§8) or an expression. Floats never appear (the record has none). Facts are flat ground expressions; the only nested expression a writer emits is the withheld form (§8.3).
+A value is an integer, a symbol, a string (§8) or an expression. Floats never appear (the record has none). Facts are flat ground expressions; the only nested expressions a writer emits are the withheld form (§8.3) and, in the `mem` layer only, the wrapped claim atom (§14.6).
 
 ### 7.2 Types
 
@@ -297,6 +297,18 @@ The state layer **read back** (the inverse of §7–§9, using the same map) MUS
 - at level `all`, exactly, after normalizing every string as §8.4 does;
 - below `all`, the same except that each withheld value's hash and length MUST be those of the original text.
 
+### 10.4 No future leak (D5)
+
+A tree built at p (`at <p>`, `at --basis-of`, or `build --at p`) MUST hold nothing that first appears in the record after p, in any file (state, log, derived, side, the feed, the manifest):
+
+- **positions:** every position slot holds a position ≤ p: the subject of each log fact, `ev-basis`, `ev-cause` and event-typed data; the state's `hive.head` and `*.position`/`*.status_since`; each derived predicate's position arguments; the feed's `position`; the manifest's `head`, `policies_seen` and `source.events`;
+- **times:** no microsecond time that first appears after p (`recorded_at` or any time in a later event's data), and no `ev-at` after p's own time. A deadline computed forward from facts at or before p (`task.stale-after`) is not a recorded time;
+- **ids:** no event id, idempotency key, pin, or entity, attempt, model or other typed id whose value first appears after p;
+- **text:** no string, and no withheld hash, of a text that first appears after p;
+- **derived values:** the tree equals, file for file, the build from the export cut at p.
+
+`hiveatoms.leak` checks all five from the raw export (the future sets are computed from the JSON, not from the encoder). Every derived and side predicate is classified by its position arguments; an unclassified one fails the check (§14). R9's shadow trial relies on this property.
+
 ## 11. Engines and the portable subset
 
 ### 11.1 Engines
@@ -316,7 +328,7 @@ Files are **concatenated** (layers in manifest order, then the library, then the
 ### 11.3 The portable subset
 
 The tree and the library MAY use only:
-- **data:** flat ground facts, one per line: integers, symbols, strings (text only), and the withheld expression;
+- **data:** flat ground facts, one per line: integers, symbols, strings (text only), and the withheld expression; in the `mem` layer, `(mem <claim> <ground expression>)`;
 - **queries and rules:** `match` over `&self` with one pattern or a `(, …)` conjunction; `collapse`; `let` and `let*`; `if`; `==`; integer comparison (`<`, `>`, `<=`, `>=`); `empty` (to drop a result: D0 found negation needs it, and it works on every engine); non-recursive `=` rules; ground facts in the library.
 
 Nothing else: no types, no `superpose` over computed results, no module semantics, no custom spaces, no floats, no arithmetic in rules. A tool MUST NOT rely on the order of results: anything that needs counting, summing or ordering is computed by the writer and written as facts (D3), or done by the caller.
@@ -370,7 +382,13 @@ One group of facts per event, in position order. Events are named by their posit
 
 **Files:** sealed segments of 1,000 positions (`log/000001-001000.metta`), never rewritten, and `log/open.metta`; signatures are not projected. Slicing for an engine (PeTTa: at most 100,000 facts per load, D0) is a line filter over position-sorted text.
 
-## 14. Derived, side and reserved memory layers
+### 13.1 The feed and `replay-feed` (D2, D5)
+
+`feed/events.jsonl` holds one JSON object per event, `{"facts", "position", "task", "type"}` (keys sorted, UTF-8, no ASCII escaping): `facts` are exactly that event's log lines, in log order, including the pins it describes for the first time; `task` is the event's task without its prefix, or `null`. `follow` tails it.
+
+`hive-atoms replay-feed --tree T [--from A] [--to B] [--types …] [--tasks …] [--pace X]` prints the same lines for positions A..B (default 1..head) from the tree's **log layer**, each log file checked against its manifest digest first. Its output MUST be byte-identical across runs and builds of the same input, at every text level (the tree's), and MUST equal the feed file's lines and, concatenated, the log layer's lines from A's `ev` fact on. A window A..B on a tree at head ≥ B equals the same replay on the as-of tree at B. `--pace X` only waits between lines (recorded time between events ÷ X); it never changes a byte. A pin first described before A is not repeated: a shadow's starting view is the as-of tree at A − 1, which holds it.
+
+## 14. Derived, side and memory layers
 
 D3 computes derived facts in Python from the **same prefix** of the log and the
 record's own fold at `manifest.head`. It MUST NOT reimplement task status, owner,
@@ -474,7 +492,7 @@ for owned tasks with a recorded lease: `assigned_at + accept_within_seconds` for
 states have no deadline. `stale-candidates NOW` uses strict `NOW > deadline` and
 is advisory. It does not reproduce the supervisor's escalation policy.
 
-### 14.4 Side layer and memory
+### 14.4 Side layer
 
 `side/model-families.json` is a hand-maintained prefix mapping. The first matching
 family wins; unknown models have no family. Its canonical JSON SHA-256 is written
@@ -484,9 +502,8 @@ the manifest's `sources` entry gives the source path. It is never authoritative.
 The generated file is `side/model-families.metta` and only describes models named
 by the derived facts. All identifiers and withheld text follow §7–§8.
 
-`mem` (R10) remains reserved: `(mem <claim> <atom>)`, with
-`(mem-source <claim> <position>)` and `(mem-standing <claim> ...)`.
-Agent assertions MUST NOT be written as record or derived facts.
+Agent assertions MUST NOT be written as record, derived or side facts: they go in
+the `mem` layer, wrapped (§14.6).
 
 ### 14.5 Query CLI and library
 
@@ -518,6 +535,39 @@ audit candidate list: it does not prove lack of authorization, and a cause-event
 link does not prove operator authority. `canary-lapsed` needs a last table pin,
 a decision after it, and no canary after it. `goal-spend` reads folded spend.
 
+### 14.6 The `mem` layer (D5: the convention and its fold; R10 writes it)
+
+**Events.** The event-type family `memory.` is reserved for R10. Four types:
+
+| Type | `data` | Refs | Effect |
+|---|---|---|---|
+| `memory.asserted` | `claim` | exactly one `memory` ref: the claim's file | a new claim, standing `asserted` |
+| `memory.superseded` | `claim` (new), `supersedes` (old) | exactly one `memory` ref: the new claim's file | the new claim `asserted`; the old one `superseded` |
+| `memory.promoted` | `claim` | none required | standing `promoted` |
+| `memory.retracted` | `claim` | none required | standing `retracted` |
+
+A claim id follows the record's id pattern (`^[a-z0-9][a-z0-9._-]{0,63}$`) and is written `claim:<id>`. Other `data` fields (a reason) are allowed; they reach the log layer as `memory.<type>.<path>` facts like any event's data (§13), never the `mem` layer. hive-record's fold refuses event types its policy lacks, so a record can hold these only after R10's amendment adds them; until then the projector meets them only in a local journal (the D5 fixture).
+
+**Claim files.** A committed `.metta` file, pinned by the event: UTF-8, one **ground expression** per non-empty line (no variable, no `!`, no `;` comment, no second form on a line, no bare symbol, number or string). Anything else refuses the whole file. Its strings are agent text: class `prose` (§8), withheld below `all`.
+
+**The fold.** `mem/claims.metta`, claims by source position; per claim:
+
+```metta
+(mem-source claim:c2 2)                         ; the position of the event that asserted it
+(mem-pin claim:c2 pin:42ddc0985f07c652)          ; the file it came from (§7.5; described in a record tree's log layer)
+(mem claim:c2 (task.status task:t1 in_review))   ; each atom, in file order, wrapped
+(mem-supersedes claim:c2 claim:c1)
+(mem-standing claim:c2 asserted 2)               ; every standing, with the position that made it so
+(mem-standing claim:c2 retracted 3)
+(mem-standing-now claim:c2 retracted 3)
+```
+
+Every line begins `(mem`: the layer's predicates are `mem`, `mem-source`, `mem-pin`, `mem-supersedes`, `mem-standing`, `mem-standing-now`. An atom shaped like a record fact is found only through `(mem $c …)`, never as a bare fact: an agent cannot assert something that reads as a record fact (plan §2.9; the claim-integrity pass's first two rules, by construction). The fold refuses re-asserting a claim id, superseding, promoting or retracting an unknown, superseded or retracted claim, and any other `memory.` type: those are R10's legality rules, which belong in the record's policy; until they exist the projector refuses rather than guesses. The fold is deterministic: the same events and file bytes give the same bytes.
+
+**The manifest.** `layers.mem` lists `mem/claims.metta`, `sources` maps it to `memory`, `facts.mem` counts its lines. A tree built from the record has `layers.mem: []` until the record holds memory events. A mem-only tree (`hive-atoms mem`, built from a journal) has empty record layers, no library, `head` = the journal's last position and `source.from: memory-journal`.
+
+**Queries.** `query --layers mem` loads it; `(match &self (mem $c (task.status $t $s)) ($c $t $s))` reads claims, `mem-standing-now` says which still stand.
+
 ## 15. Versioning
 
 This document carries a semantic version; the manifest's `spec` states it.
@@ -548,4 +598,8 @@ The record's own amendments are additive, so they add predicates (minor), never 
 | D3 named queries on all 51 fixture snapshots, all engines | `tests/test_queries.py` |
 | D3 temporal/negative/privacy cases and CLI | `tests/test_query_edges.py` |
 | D3 real export cross-check (opt in) | `tests/test_query_export.py` |
+| D5 `replay-feed`: determinism at three levels, = log layer, = feed, = as-of window | `tests/test_replay_feed.py` |
+| D5 no future leak at every fixture position (two levels); any export by path (opt in) | `tests/test_no_future_leak.py` |
+| D5 `mem` fixture fold, standings, manifest, refusals | `tests/test_mem.py` |
+| D5 negative test: no record predicate through the memory path | `tests/test_mem_negative.py` |
 | All of it | `./ci.sh` |

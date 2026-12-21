@@ -111,7 +111,7 @@ def test_a_future_derived_value_is_caught_by_the_cut_build(tmp_path, exports):
     """A derived value from a later event, even one in no future set (a count), makes
     the as-of tree differ from the build of the export cut at p."""
     from hiveatoms.leak import compare_cut
-    ex, tree, fut = _tree(tmp_path, exports)
+    _, tree, fut = _tree(tmp_path, exports)
     p = tree / "derived" / "attempts.metta"
     p.write_text(p.read_text() + "(attempt.decisions att:x 2)\n")
     found = compare_cut(tree, tmp_path / f"cut-{fut.p}-all")

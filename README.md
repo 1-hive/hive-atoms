@@ -1,8 +1,8 @@
 # hive-atoms
 
-One Hive R3: the hive record as MeTTa atoms. D1–D2 build the record's folded **state layer** and append-only **log layer**; D3 adds the **derived**, **side** and query layers. Together with a manifest and `lib/hive.metta`/`lib/queries.metta`, a MeTTa agent with no record key can inspect current state, history and named queries.
+One Hive R3: the hive record as MeTTa atoms. D1–D2 build the record's folded **state layer** and append-only **log layer**; D3 adds the **derived**, **side** and query layers; D5 adds the hooks for R9 and R10 (`replay-feed`, the no-future-leak check, the `mem` layer convention). Together with a manifest and `lib/hive.metta`/`lib/queries.metta`, a MeTTa agent with no record key can inspect current state, history and named queries.
 
-- **Spec:** [`SPEC-atoms.md`](SPEC-atoms.md) (normative draft, v1.1.0). Choices the plan left open, or where D0 changed it: [`DECISIONS.md`](DECISIONS.md).
+- **Spec:** [`SPEC-atoms.md`](SPEC-atoms.md) (normative draft, v1.2.0). Choices the plan left open, or where D0 changed it: [`DECISIONS.md`](DECISIONS.md).
 - **Map:** [`atoms-map.json`](atoms-map.json): id fields by kind, text fields by class, for the `core`, `1-hive` and `proto-hive` profiles.
 - **D0** (the engine test) is in [`d0/`](d0/RESULT.md), unchanged; its images are reused.
 
@@ -46,9 +46,27 @@ uv run hive-atoms follow --tree /srv/atoms/1-hive --types task.reported --from 3
 
 Slices default to the PeTTa-safe limit of 100,000 facts. `follow --once` prints the existing matching feed and exits; without it, `follow` waits for appended lines.
 
+## D5: hooks for R9 (replay) and R10 (memory)
+
+```sh
+uv run hive-atoms replay-feed --tree /tmp/atoms --from 3000 --to 3100   # feed lines from the log layer
+uv run hive-atoms mem --events tests/fixtures/mem/events.jsonl --files tests/fixtures/mem/files \
+  --out /tmp/mem --text-level all                                       # fold a memory journal
+uv run hive-atoms query --tree /tmp/mem --layers mem '(match &self (mem-standing-now $c $s $p) ($c $s $p))'
+HIVE_ATOMS_LEAK_EXPORT=/private/export.jsonl uv run pytest -rs tests/test_no_future_leak.py
+```
+
+`replay-feed` re-emits the log layer as `feed/events.jsonl` lines, deterministic at
+every text level. An as-of tree at p holds no position, time, id, text or derived
+value from after p (SPEC §10.4; `hiveatoms.leak`). The `mem` layer (SPEC §14.6) wraps
+every agent-asserted atom as `(mem <claim> <atom>)`; no record predicate can come out
+of it bare. No record can hold `memory.*` events before R10's amendment, so the fixture
+is a local journal. What R9 and R10 get, and what R3 does not give them:
+[`docs/r9-hooks.md`](docs/r9-hooks.md), [`docs/r10-hooks.md`](docs/r10-hooks.md).
+
 ## Test
 
-`./ci.sh` runs ruff, the state layer against all 51 hive-record fixture positions (agreement, goldens, text levels, determinism), coverage, the board on CeTTa, PeTTa 1.0.4 and PeTTa 1.1.0, the real exports in `d0/data/` when present, and the read-only seat demo on a scratch record (`scripts/seat-demo.py`). `HIVE_ATOMS_LIVE=1` with `HIVE_URL`, `HIVE_ID` and `HIVE_KEY_FILE` adds the live record, read-only.
+`./ci.sh` runs ruff, the state layer against all 51 hive-record fixture positions (agreement, goldens, text levels, determinism), coverage, the board on CeTTa, PeTTa 1.0.4 and PeTTa 1.1.0, D3's queries, D5's replay-feed, no-future-leak, `mem` and negative tests, the real exports in `d0/data/` when present, and the read-only seat demo on a scratch record (`scripts/seat-demo.py`). `HIVE_ATOMS_LEAK_EXPORT=/private/export.jsonl` adds the leak test on that export (20 spread positions, level `none` unless `HIVE_ATOMS_LEAK_LEVELS` says otherwise). `HIVE_ATOMS_LIVE=1` with `HIVE_URL`, `HIVE_ID` and `HIVE_KEY_FILE` adds the live record, read-only.
 
 Goldens: `uv run python scripts/make-goldens.py` rewrites `tests/golden/<fixture>/atoms@<pos>/`.
 

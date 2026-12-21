@@ -94,3 +94,19 @@ The build always writes state and derived facts; the log layer needs `--log`, or
 answers. `query --task T` / `--goal G` slices **only log events**; state and derived
 facts still describe the full snapshot. `query --at P` and `ask --at P` select a
 prebuilt `at/P/` tree, or the supplied tree if its head is P.
+
+## Replay and memory (the R9 and R10 hooks)
+
+`replay-feed --from A --to B` prints the feed for positions A..B from the tree's log
+layer, one JSON line per event (`{facts, position, task, type}`), exactly as
+`feed/events.jsonl` holds it, at the tree's text level. Use it to see what an actor
+could have seen after a position; pair it with the as-of tree `at A-1` as the
+starting view. An as-of tree holds nothing from after its position (tested).
+
+The `mem` layer, when present (`--layers mem`), holds agent-asserted claims, never
+record facts: every claim atom is wrapped, `(mem claim:c1 (task.status task:t1 done))`,
+with `mem-source` (the asserting position), `mem-pin`, `mem-supersedes`,
+`mem-standing` and `mem-standing-now` (`asserted`, `superseded`, `promoted`,
+`retracted`). A wrapped atom is someone's claim, not the record: answer record
+questions from `state/` and `log/`, and say so when you cite a claim. No record
+holds memory events yet (R10).
