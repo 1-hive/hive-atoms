@@ -1,7 +1,7 @@
 {
   "atoms_map": "sha256:caa6cc3889fa26f19c827e628efef4c1f3dd815ee4d63aa462fbb4b516c23835",
   "builder": {
-    "hiveatoms": "0.1.0",
+    "hiveatoms": "0.3.0",
     "hiverecord": "1.7.0"
   },
   "facts": {
