@@ -20,13 +20,14 @@ from .derived import SOURCES, derive
 from .mapping import AtomsMap, Typer, data_dir
 from .state import encode_state, pin_id, read_state
 
-SPEC_VERSION = "1.1.0"
+SPEC_VERSION = "1.2.0"
 MANIFEST_SCHEMA = "hive-atoms.manifest/1"
 STATE_FILE = "state/head.metta"
 LIB_FILE = "lib/hive.metta"
 QUERIES_FILE = "lib/queries.metta"         # the named queries (D3)
 LIB_FILES = (LIB_FILE, QUERIES_FILE)
 POLICY_TYPES = ("hive.initialized", "hive.policy_changed")
+MEM_SOURCES = {"mem/claims.metta": "memory"}     # SPEC 14.5: memory.* events and the files they pin
 
 
 class BuildError(RuntimeError):
@@ -205,11 +206,15 @@ def _write(path: Path, data: bytes) -> None:
 
 
 def build(src: Source, out: str | Path, *, level: str = "none", amap: AtomsMap | None = None,
-         log: dict | None = None) -> dict:
+         log: dict | None = None, mem_resolve=None) -> dict:
     """Write the tree; the manifest last. Returns the manifest. ``log`` is the dict
     :func:`hiveatoms.log.append_log` returns (``layers``, ``files``, ``facts``, ``head``):
     when given, its files are written too and the manifest's ``log`` layer and fact count
-    reflect it (D2, SPEC 13). Without it the tree has the state layer only (D1)."""
+    reflect it (D2, SPEC 13). Without it the tree has the state layer only (D1).
+
+    The ``mem`` layer (D5, SPEC 14.5) is written when the events hold ``memory.*``
+    events, which no record can hold before R10's amendment; ``mem_resolve`` then
+    supplies the files they pin."""
     if level not in LEVELS:
         raise BuildError(f"unknown text level {level}")
     amap = amap or AtomsMap()
@@ -223,7 +228,12 @@ def build(src: Source, out: str | Path, *, level: str = "none", amap: AtomsMap |
     for data in libs.values():
         for line in data.decode().splitlines():
             check_line(line)
+    head = (src.state.get("hive") or {}).get("head", 0)
+    late = [ev["position"] for ev in src.events or [] if ev["type"].startswith("memory.") and ev["position"] > head]
+    if late:
+        raise BuildError(f"mem layer: memory event at position {late[0]}, after the state's head {head}")
     extra = derived_files(src, level)                       # D3: the derived and side layers
+    extra.update(_mem_files(src.events or [], mem_resolve, level))   # D5: the mem layer, if any
     out = Path(out)
     _write(out / STATE_FILE, state_bytes)
     for name, data in {**libs, **extra}.items():
@@ -273,11 +283,65 @@ def build(src: Source, out: str | Path, *, level: str = "none", amap: AtomsMap |
         "atoms_map": amap.digest,
         "layers": {"state": [STATE_FILE], "log": log_layers,
                    "derived": [f for f in extra if f.startswith("derived/")],
-                   "side": [f for f in extra if f.startswith("side/")], "mem": []},
+                   "side": [f for f in extra if f.startswith("side/")],
+                   "mem": [f for f in extra if f.startswith("mem/")]},
         "lib": list(LIB_FILES),
         "files": files,
         "facts": {"state": len(lines), "log": log_facts, **_layer_facts(extra)},
-        "sources": {f: SOURCES[f] for f in extra},
+        "sources": {f: SOURCES.get(f) or MEM_SOURCES[f] for f in extra},
+        "builder": {"hiveatoms": __version__, "hiverecord": _hiverecord_version()},
+    }
+    _write(out / "manifest.json", json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False).encode() + b"\n")
+    return manifest
+
+
+def _mem_files(events, resolve, level: str) -> dict[str, bytes]:
+    from .mem import MemError, mem_files
+    try:
+        return mem_files(events, resolve, level)
+    except MemError as e:
+        raise BuildError(f"mem layer: {e}") from e
+
+
+def build_mem_tree(events: list[dict], resolve, out: str | Path, *, level: str = "none",
+                   amap: AtomsMap | None = None) -> dict:
+    """A tree holding only the ``mem`` layer, from a journal of ``memory.*`` events (the
+    D5 fixture's form: no record can hold such events before R10's amendment, so there
+    is no record fold to put beside it). The manifest is the same schema as any tree's:
+    ``head`` is the journal's last position, the record layers are empty, ``layers.mem``
+    and ``sources`` name the mem file. Written last, as always."""
+    from .mem import MEM_FILE, is_memory
+    if level not in LEVELS:
+        raise BuildError(f"unknown text level {level}")
+    if not events or not all(is_memory(ev) for ev in events):
+        raise BuildError("a mem-only tree is built from memory.* events only")
+    hives = {ev.get("hive") for ev in events}
+    if len(hives) != 1:
+        raise BuildError(f"memory events from more than one hive: {sorted(map(str, hives))}")
+    files = _mem_files(events, resolve, level)
+    amap = amap or AtomsMap()
+    out = Path(out)
+    for name, data in files.items():
+        _write(out / name, data)
+    journal = b"".join(dumps(ev) + b"\n" for ev in events)
+    manifest = {
+        "schema": MANIFEST_SCHEMA,
+        "spec": SPEC_VERSION,
+        "hive": hives.pop(),
+        "profile": None,
+        "generation": None,
+        "head": events[-1]["position"],
+        "text_level": level,
+        "source": {"from": "memory-journal", "events": len(events), "log_digest": digest(journal)},
+        "policy": None,
+        "policies_seen": [],
+        "typing_policy": None,
+        "atoms_map": amap.digest,
+        "layers": {"state": [], "log": [], "derived": [], "side": [], "mem": [MEM_FILE]},
+        "lib": [],
+        "files": {name: _file_entry(data) for name, data in files.items()},
+        "facts": {"mem": files[MEM_FILE].count(b"\n")},
+        "sources": {MEM_FILE: MEM_SOURCES[MEM_FILE]},
         "builder": {"hiveatoms": __version__, "hiverecord": _hiverecord_version()},
     }
     _write(out / "manifest.json", json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False).encode() + b"\n")

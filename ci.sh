@@ -2,6 +2,7 @@
 # Local CI for hive-atoms: lint, state layer and goldens, coverage, engines, the seat demo.
 #   ./ci.sh                 everything that needs no record
 #   HIVE_ATOMS_LIVE=1 ./ci.sh   also the live record, read-only (HIVE_URL, HIVE_ID, HIVE_KEY_FILE)
+#   HIVE_ATOMS_LEAK_EXPORT=/private/export.jsonl ./ci.sh   also the leak test on an export (kept outside git)
 # Needs uv, rootless podman, and a hive-record checkout at ../hive-record (or HIVE_RECORD_DIR).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -26,6 +27,12 @@ step "board on CeTTa, PeTTa 1.0.4 and PeTTa 1.1.0"
 uv run pytest tests/test_board.py
 step "D3 named queries, temporal edges and optional real export cross-check"
 uv run pytest -rs tests/test_queries.py tests/test_query_edges.py tests/test_query_export.py
+step "D5 replay-feed: determinism at three levels, = log layer, = feed, = as-of window"
+uv run pytest tests/test_replay_feed.py
+step "D5 no future leak: every fixture position, two levels (+ HIVE_ATOMS_LEAK_EXPORT, opt in)"
+uv run pytest -rs tests/test_no_future_leak.py
+step "D5 mem layer: fixture fold, standings, manifest, refusals; negative test over the generator's vocabulary"
+uv run pytest -rs tests/test_mem.py tests/test_mem_negative.py
 step "real exports on this host (skipped without d0/data/)"
 uv run pytest -rs tests/test_exports.py
 step "live record, read-only (skipped unless HIVE_ATOMS_LIVE=1)"

@@ -105,6 +105,27 @@ def cmd_follow(args) -> None:
         sys.stdout.flush()
 
 
+def cmd_replay_feed(args) -> None:
+    from .replay import replay_lines
+    for line in replay_lines(_tree(args), from_pos=args.from_pos, to_pos=args.to_pos, types=args.types,
+                             tasks=args.tasks, pace=args.pace):
+        print(line)
+        sys.stdout.flush()
+
+
+def cmd_mem(args) -> None:
+    from hiverecord.canonical import loads
+
+    from .build import build_mem_tree
+    from .mapping import AtomsMap
+    from .mem import directory_resolver
+    events = [loads(raw) for raw in Path(args.events).read_bytes().splitlines() if raw.strip()]
+    m = build_mem_tree(events, directory_resolver(args.files), args.out, level=args.text_level,
+                       amap=AtomsMap(args.map) if args.map else None)
+    print(f"{args.out}: mem layer of {m['hive']} at {m['head']}, {m['facts']['mem']} facts, "
+          f"text level {m['text_level']}")
+
+
 def cmd_slice(args) -> None:
     from .build import read_manifest
     from .log import slice_lines
@@ -238,6 +259,29 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--once", action="store_true", help="print what's there now and exit, no poll loop")
     s.set_defaults(fn=cmd_follow)
 
+    s = sub.add_parser("replay-feed", help="the feed from history: positions A..B of the log layer as feed lines "
+                       "(D5, for R9's shadow inputs)",
+                       description="Prints the tree's log layer from --from to --to as feed/events.jsonl lines "
+                                   "({position, type, task, facts}), at the tree's text level. Deterministic: "
+                                   "--pace changes only when a line is printed.")
+    s.add_argument("--tree", metavar="DIR")
+    s.add_argument("--from", dest="from_pos", type=int, default=1, metavar="A", help="first position (default 1)")
+    s.add_argument("--to", dest="to_pos", type=int, metavar="B", help="last position (default: the tree's head)")
+    s.add_argument("--types", action="append", metavar="TYPE")
+    s.add_argument("--tasks", action="append", metavar="TASK")
+    s.add_argument("--pace", type=float, metavar="X",
+                   help="wait between lines for the recorded time between events / X (default: no wait)")
+    s.set_defaults(fn=cmd_replay_feed)
+
+    s = sub.add_parser("mem", help="fold a journal of memory.* events into a mem-only tree (D5, the R10 hook; "
+                       "no record holds memory events before R10)")
+    s.add_argument("--events", required=True, metavar="FILE", help="memory.* events, one JSON per line")
+    s.add_argument("--files", required=True, metavar="DIR", help="the files they pin, by pin path")
+    s.add_argument("--out", required=True, metavar="DIR")
+    s.add_argument("--text-level", choices=list(LEVELS), default="none")
+    s.add_argument("--map", metavar="FILE")
+    s.set_defaults(fn=cmd_mem)
+
     s = sub.add_parser("slice", help="a line filter over the log layer's position-sorted text (plan 2.3)")
     s.add_argument("--tree", metavar="DIR")
     s.add_argument("--task", metavar="ID")
@@ -264,7 +308,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--at", type=int, metavar="P", help="use the as-of tree at/<P>/ (built by `hive-atoms at`, D2)")
     s.add_argument("--task", metavar="T", help="cut the log layer to task T's events")
     s.add_argument("--goal", metavar="G", help="cut the log layer to goal G's events")
-    s.add_argument("--layers", metavar="L,...", help="layers to load: state,log,derived,side (default: all present)")
+    s.add_argument("--layers", metavar="L,...", help="layers to load: state,log,derived,side,mem (default: all present)")
     s.add_argument("--engine", choices=engines, default="cetta")
     s.add_argument("--timeout", type=float, default=20.0, metavar="SECONDS")
     s.add_argument("--json", action="store_true", help="one JSON value per line")

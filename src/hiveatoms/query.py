@@ -18,7 +18,7 @@ from .atoms import ID_RULE, Atom, Expr, ParseError, Sym, Text, Withheld, parse_a
 from .build import read_manifest
 from .engine import EngineError, evaluate
 
-LAYERS = ("state", "log", "derived", "side")
+LAYERS = ("state", "log", "derived", "side", "mem")
 DEFAULT_TIMEOUT = 20.0
 
 

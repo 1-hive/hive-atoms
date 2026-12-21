@@ -1,6 +1,6 @@
-# D1 decisions
+# Decisions (D1–D5)
 
-Choices made while building D1 where the plan (`r3-plan-fable-2026-12-17.md`) was silent or ambiguous, or where D0 (`d0/RESULT.md`) overrode it. Each is reflected in `SPEC-atoms.md`. **Bold** items are the ones Andy should look at.
+Choices made while building D1–D5 where the plan (`r3-plan-fable-2026-12-17.md`) was silent or ambiguous, or where D0 (`d0/RESULT.md`) overrode it. Each is reflected in `SPEC-atoms.md`. **Bold** items are the ones Andy should look at.
 
 ## Taken from D0 (D0 wins over the plan)
 
@@ -94,3 +94,70 @@ Choices made while building D1 where the plan (`r3-plan-fable-2026-12-17.md`) wa
     or starting a scratch seat. The default full CI remains unchanged in intent;
     the operator must run it with both PeTTa versions before merging. Native CeTTa
     now participates in the existing board tests as well as D3 tests.
+
+## D5: hooks for R9 (replay) and R10 (memory)
+
+42. **`replay-feed` reads the log layer, not `feed/events.jsonl`.** The log layer is the
+    normative, digested part of the tree; each log file is checked against its manifest
+    digest before a line is printed. The output is the feed's own JSON form, so the tests
+    can require byte equality with the feed file and with the log layer. A tree has one
+    text level; "at any text level" means at the level of whichever tree is replayed
+    (the tests build all three). A pin first described before `--from` is not repeated:
+    the shadow's starting view is the as-of tree at `--from` − 1, which has it.
+43. `--pace X` divides the recorded time between events by X and only sleeps; it has
+    no cap and never changes a byte. `--types`/`--tasks` filter as `follow` does.
+44. **The leak check looks for five kinds, from the raw export.** "From after p" means
+    *first appears* after p: a time, id or text that also occurs in some event at or
+    before p is not future. Future sets come from the events' JSON (every string, time,
+    envelope id, map-typed id, attempt id and pin), not from the encoder. Positions are
+    checked in their slots, known by construction; derived and side predicates use a
+    closed table (`hiveatoms.leak.DERIVED_POSITION_ARGS`), and an unclassified one fails.
+    `task.stale-after` is a deadline computed forward from facts at or before p, so it
+    may equal a later event's time by coincidence (the fixtures' round-minute times do);
+    its time slot is exempt and it is covered by its inputs and by the cut build.
+    Derived values in general are covered by comparing the as-of tree, every file, with
+    the tree built from the export physically cut at p.
+45. The leak test runs at **every** position 1..N−1 of every fixture (not only the 51
+    snapshot positions), at levels `none` and `all`. On an export it is opt in
+    (`HIVE_ATOMS_LEAK_EXPORT`), at 20 positions spread evenly over 1..N−1 (both ends
+    included), at level `none` unless `HIVE_ATOMS_LEAK_LEVELS` says otherwise, so the
+    proto-hive's text never reaches a tree. Pinned policies resolve offline from the
+    hive-record checkout, as in `test_query_export.py`. The report it can write holds
+    counts only.
+46. **Claims are `claim:<id>`, a new kind**, not `mem:<id>`: the `mem` prefix stays the
+    layer's predicate namespace (`mem`, `mem-…`), which no other layer or library uses.
+    Claim ids follow the record's id pattern.
+47. **The `memory.` family has four types**, the plan's four verbs: `asserted`,
+    `superseded` (new `claim` plus `supersedes`), `promoted`, `retracted`. Asserting and
+    superseding pin exactly one file (ref `rel: memory`); promoting and retracting pin
+    none. Other data (a reason) stays in the log layer as `memory.<type>.<path>` facts.
+48. Standings keep every transition with its position, plus `mem-standing-now`, as
+    `result.standing` does. A superseded or retracted claim's atoms stay in the layer
+    (the journal is append-only); readers filter by `mem-standing-now`.
+49. **A claim file is parsed and re-rendered, never copied.** One ground expression per
+    non-empty line; a variable, `!`, a `;` comment, a second form, a bare atom or a bad
+    string refuses the whole file. Strings are class `prose`, withheld below `all`.
+    Every parsed representation is checked, including the fields of a nested withheld
+    form, which must be well formed (review 1, R1: `(withheld text $hash 3)` had slipped
+    through as a parsed withheld value); the rendered fact is checked again, token by
+    token, for `$` and `!`.
+50. A move the convention doesn't allow (re-assert, supersede/promote/retract an
+    unknown, superseded or retracted claim, an unknown `memory.` type, a changed pinned
+    file) refuses the fold, and the build. R10's legality rules belong in the record's
+    policy; until they exist the projector refuses rather than guesses.
+51. **The fixture is a local journal and builds a mem-only tree** (`hive-atoms mem`):
+    hive-record's fold refuses event types its policy lacks, so no record (and no
+    export the fold accepts) can hold `memory.*` events before R10's amendment. A record
+    build writes the layer from its own `memory.*` events once they exist, and refuses
+    memory events after the state's head. Nothing here writes an event anywhere.
+52. `mem-pin` is added (the plan names `mem-source` and `mem-standing`) so a claim's
+    file is reachable with only the `mem` layer loaded. Pin descriptions (`pin.*`) are
+    not copied into the `mem` layer: they are record predicates and stay in the log.
+53. **The negative test's vocabulary is the generator's** (`hiveatoms.vocab`): every
+    event-data path of the three profiles' policies with its prefixes, every map path
+    (requests and refused bodies expanded), every predicate literal of the generator
+    modules, every head symbol of the libraries, and every head written at all 51
+    fixture positions (912 in all; the static part covers every head written). Each is
+    asserted in four arities at levels `none` and `all`, and read back with CeTTa.
+54. SPEC-atoms 1.2.0 is a minor version (§15): a layer's convention, a kind, predicates,
+    a manifest source value. The goldens change only in their manifest's `spec` field.
