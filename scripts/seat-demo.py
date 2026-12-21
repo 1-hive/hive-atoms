@@ -186,8 +186,12 @@ class Demo:
                        f"@{pos}: state read back = GET /v1/state?at={pos} = state@{pos}.json")
             files = sorted(str(p.relative_to(tree)) for p in tree.rglob("*") if p.is_file())
             leaked = any(self.private_key.strip() in p.read_bytes() for p in tree.rglob("*") if p.is_file())
-            self.check(files == ["lib/hive.metta", "manifest.json", "state/head.metta"] and not leaked,
-                       f"@{pos}: the tree holds the state, the library and the manifest, and no key")
+            # A state build (no log) writes the state, the library, the manifest, and D3's derived and side layers.
+            allowed = ("state/", "lib/", "derived/", "side/")
+            required = {"lib/hive.metta", "manifest.json", "state/head.metta"}
+            self.check(required <= set(files) and all(f == "manifest.json" or f.startswith(allowed) for f in files)
+                       and not leaked,
+                       f"@{pos}: the tree holds the state, library, derived and side layers and the manifest, and no key")
             want = subprocess.run([sys.executable, "-m", "hiverecord.cli", "board", "--at", str(pos)], env=env, check=True, capture_output=True,
                                   text=True).stdout
             for engine in ENGINES:
