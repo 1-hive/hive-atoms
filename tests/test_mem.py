@@ -13,11 +13,11 @@ from pathlib import Path
 
 import pytest
 from hiverecord.canonical import loads
+from test_queries import ENGINES_TO_TEST, need
 
 from hiveatoms.atoms import render
 from hiveatoms.build import BuildError, build, build_mem_tree, check_tree, from_export
 from hiveatoms.cli import main
-from hiveatoms.engine import native_bin
 from hiveatoms.fixtures import fixture_path, policy_dir
 from hiveatoms.mem import MEM_FILE, MemError, claim_atoms, directory_resolver, fold
 from hiveatoms.query import run_query
@@ -87,15 +87,19 @@ def test_cli_builds_the_same_tree(tmp_path, capsys):
     assert tree_bytes(tmp_path / "cli") == tree_bytes(tmp_path / "api")
 
 
-@pytest.mark.skipif(native_bin("cetta") is None, reason="needs CeTTa (native)")
-def test_cetta_reads_claims_only_through_mem(tmp_path):
+@pytest.mark.parametrize("engine", ENGINES_TO_TEST)
+def test_engines_read_claims_only_through_mem(tmp_path, engine):
+    need(engine)
     tree = tmp_path / "t"
     mem_tree(tree)
-    wrapped = run_query(tree, "(match &self (mem $c (task.status $t $s)) ($c $t $s))", layers=["mem"])
+    q = {"layers": ["mem"], "engine": engine, "timeout": 120}
+    wrapped = run_query(tree, "(match &self (mem $c (task.status $t $s)) ($c $t $s))", **q)
     assert [render(r) for r in wrapped] == ["(claim:c1 task:t1 done)", "(claim:c2 task:t1 in_review)"]
-    assert run_query(tree, "(match &self (task.status $t $s) ($t $s))", layers=["mem"]) == []
-    now = run_query(tree, "(match &self (mem-standing-now $c $s $p) ($c $s $p))", layers=["mem"])
-    assert len(now) == 2
+    assert run_query(tree, "(match &self (task.status $t $s) ($t $s))", **q) == []
+    now = run_query(tree, "(match &self (mem-standing-now $c $s $p) ($c $s $p))", **q)
+    assert [render(r) for r in now] == ["(claim:c1 superseded 2)", "(claim:c2 retracted 3)"]
+    strings = run_query(tree, "(match &self (mem $c (lesson $l)) $l)", **q)
+    assert [render(r) for r in strings] == ['"split large results before review"']
 
 
 # --------------------------------------------------------------------------- refusals

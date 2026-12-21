@@ -151,7 +151,8 @@ def future_of(events: list[dict], p: int, amap: AtomsMap | None = None) -> Futur
     first = new_strings - old_strings
     times = {t for s in first if (t := time_to_int(s)) is not None}
     times |= {time_to_int(e["recorded_at"]) for e in after} - {time_to_int(e["recorded_at"]) for e in before}
-    ids = {f"event:{e['event_id']}" for e in after} | {f"idem:{e['idempotency_key']}" for e in after}
+    ids = {f"event:{e['event_id']}" for e in after}
+    ids |= {f"idem:{e['idempotency_key']}" for e in after} - {f"idem:{e['idempotency_key']}" for e in before}
     old_pins = {pin_id(x) for e in before for x in _pins(e)}
     ids |= {pin_id(x) for e in after for x in _pins(e)} - old_pins
     for e in after:

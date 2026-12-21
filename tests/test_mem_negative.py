@@ -17,10 +17,10 @@ from pathlib import Path
 
 import pytest
 from hiverecord.canonical import digest
+from test_queries import ENGINES_TO_TEST, need
 
 from hiveatoms.atoms import Expr, Sym, render
 from hiveatoms.build import build_mem_tree, build_tree_from_export
-from hiveatoms.engine import native_bin
 from hiveatoms.fixtures import fixture_path, fixtures, policy_dir, positions
 from hiveatoms.log import encode_event
 from hiveatoms.mapping import AtomsMap, Typer
@@ -109,10 +109,11 @@ def test_every_record_predicate_comes_out_only_wrapped(tmp_path, vocabulary, lev
     assert (tree / MEM_FILE).read_text().splitlines() == out
 
 
-@pytest.mark.skipif(native_bin("cetta") is None, reason="needs CeTTa (native)")
-def test_an_engine_finds_no_bare_record_fact(tmp_path, vocabulary):
-    """CeTTa loads the mem layer: every top-level atom's head, in every arity used,
-    is a mem predicate; every asserted predicate is found inside ``mem``."""
+@pytest.mark.parametrize("engine", ENGINES_TO_TEST)
+def test_an_engine_finds_no_bare_record_fact(tmp_path, vocabulary, engine):
+    """Each engine loads the mem layer: every top-level atom's head, in every arity
+    used, is a mem predicate; every asserted predicate is found inside ``mem``."""
+    need(engine)
     preds = sorted(vocabulary["all"])
     lines = [s for p in preds for s in shapes(p)]
     lines.append('(note ") (task.status task:t1 done) (")')        # a string that looks like a break-out
@@ -122,14 +123,14 @@ def test_an_engine_finds_no_bare_record_fact(tmp_path, vocabulary):
     build_mem_tree(evs, directory_resolver(files), tree, level="all")
     heads: set[str] = set()
     for pattern in ["($h)", "($h $a)", "($h $a $b)", "($h $a $b $c)", "($h $a $b $c $d)", "($h $a $b $c $d $e)"]:
-        rows = run_query(tree, f"(match &self {pattern} $h)", layers=["mem"], timeout=120)
+        rows = run_query(tree, f"(match &self {pattern} $h)", layers=["mem"], engine=engine, timeout=300)
         heads |= {render(r) for r in rows}
     assert heads == set(PREDICATES)
     assert heads.isdisjoint(vocabulary["all"])
-    found = run_query(tree, "(match &self (mem claim:neg ($p x 1)) $p)", layers=["mem"], timeout=120)
+    found = run_query(tree, "(match &self (mem claim:neg ($p x 1)) $p)", layers=["mem"], engine=engine, timeout=300)
     got = {render(r) for r in found if isinstance(r, Sym | Expr)}
     assert got == set(preds)
-    assert run_query(tree, "(match &self (task.status $t $s) $t)", layers=["mem"]) == []
+    assert run_query(tree, "(match &self (task.status $t $s) $t)", layers=["mem"], engine=engine) == []
 
 
 @pytest.mark.parametrize("line", [
