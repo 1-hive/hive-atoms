@@ -63,5 +63,7 @@ Beside the score (not part of it):
 - Reading: with the same model, budget and limits, the atoms tree let the agent answer every question exactly, at
   about half the tokens and time per answer. This is one hive, one model, 12 questions of ids and counts at text
   level `none`; it says nothing yet about questions that need text.
-- Published here with scores only. The answers and goldens (ids) stay in vm2's private folder; whether they may be
-  published is Ben's call (R3 plan 6 Q6).
+- The data, with ids (Andy, the proto-hive's manager, allowed publishing ids and counts on 2026-12-22): `d4/data/`:
+  the questions and goldens at each position, and every answer of both arms with its score, tokens, time and the
+  tool calls it made (grep patterns, MeTTa queries). The tools' outputs are left out: the control's are raw record
+  lines, with free text. `python3 d4/score.py --work d4/data` reproduces the score.

@@ -1,0 +1,106 @@
+{
+ "Q1": [
+  [
+   "t-2026-12-18-omega-collapse-dev-round-4",
+   "in_progress"
+  ],
+  [
+   "t-2026-12-19-mettadinc-wx-stats",
+   "in_progress"
+  ],
+  [
+   "t-2026-12-19-nsdt-fv-c2",
+   "in_progress"
+  ],
+  [
+   "t-2026-12-19-selfpln-wp3-remembering",
+   "in_progress"
+  ],
+  [
+   "t-2026-12-19-selfpln-wp5-season",
+   "in_progress"
+  ]
+ ],
+ "Q2": [],
+ "Q3": [
+  [
+   "t-2026-12-18-omega-collapse-dev-round-4",
+   "worker.omegarunner"
+  ],
+  [
+   "t-2026-12-19-mettadinc-wx-stats",
+   "worker.protomegabot2"
+  ],
+  [
+   "t-2026-12-19-nsdt-fv-c2",
+   "worker.protocosmopopos"
+  ],
+  [
+   "t-2026-12-19-selfpln-wp3-remembering",
+   "worker.protocosmo2"
+  ],
+  [
+   "t-2026-12-19-selfpln-wp5-season",
+   "worker.protomegatron"
+  ]
+ ],
+ "Q4": {
+  "2026-11-24-wmtm-to-design": 0,
+  "2026-11-27-nsdt-fv": 1,
+  "2026-11-30-mettadinc-worked-examples": 1,
+  "2026-12-04-omega-collapse": 1,
+  "2026-12-18-selfpln-wmtm": 2,
+  "standing-cettapack": 0,
+  "standing-hive-ops": 0,
+  "standing-mettadinc": 0,
+  "standing-other": 0,
+  "standing-wmtm": 0
+ },
+ "Q5": [
+  "failed",
+  "failed",
+  "failed",
+  "failed",
+  "failed",
+  "failed",
+  "failed",
+  "passed"
+ ],
+ "Q6": {
+  "worker.omegarunner": 6,
+  "worker.protocosmo": 10,
+  "worker.protocosmo2": 49,
+  "worker.protocosmopopos": 76,
+  "worker.protomegabot2": 45,
+  "worker.protomegatron": 47
+ },
+ "Q7": {
+  "reviewers": [
+   "reviewer.claude"
+  ],
+  "n": 351
+ },
+ "Q8": {
+  "worker.omegarunner": 6,
+  "worker.protocosmo2": 33,
+  "worker.protocosmopopos": 10,
+  "worker.protomegabot2": 7,
+  "worker.protomegatron": 18
+ },
+ "Q9": {
+  "other": 106,
+  "stuck": 168
+ },
+ "Q10": 0.44,
+ "Q11": {
+  "tasks": [
+   "t-2026-12-04-omega-collapse-s1-pilots-v2"
+  ],
+  "n": 74
+ },
+ "Q12": {
+  "reviewer.astra": 1,
+  "reviewer.claude": 119,
+  "reviewer.sol": 39
+ }
+}

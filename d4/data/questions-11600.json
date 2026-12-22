@@ -1,0 +1,18 @@
+{
+ "position": 11600,
+ "time": "2026-12-19T08:43:06.676080Z",
+ "questions": {
+  "Q1": "Which tasks are open (status neither done nor cancelled), and what is each one's status? Answer a JSON list of [task_id, status] pairs.",
+  "Q2": "Which tasks have status in_review? Answer a JSON list of task ids.",
+  "Q3": "Which tasks have status in_progress, and who owns each? Answer a JSON list of [task_id, owner_actor_id] pairs.",
+  "Q4": "For each goal whose status is active: how many open tasks (status neither done nor cancelled) belong to it? Answer a JSON object {goal_id: n}, including active goals with 0.",
+  "Q5": "Task t-2026-12-04-mettadinc-wx-transfer-2-v2: what verdicts did its reviews (review.recorded events) get, in order? Answer a JSON list of verdicts, e.g. [\"failed\", \"passed\"].",
+  "Q6": "In the 30 days up to and including the time of position P, how many task.closed events were there for tasks owned by each actor (the task's owner as of P; \"none\" if it has none)? Answer a JSON object {owner: n}.",
+  "Q7": "In the same 30 days, which reviewer recorded the most reviews (review.recorded events), and how many? Answer {\"reviewers\": [actor ids, more than one only if tied], \"n\": count}.",
+  "Q8": "In the same 30 days, how many task.blocked events did each actor emit? Answer a JSON object {actor: n}.",
+  "Q9": "In the same 30 days, how many task.escalated events were there with each escalation code? Answer a JSON object {code: n}.",
+  "Q10": "Of the tasks whose first review (their first review.recorded event) was recorded in the 7 days up to and including the time of position P, what fraction passed that first review? Answer a number rounded to 2 decimals, e.g. 0.42.",
+  "Q11": "In the same 30 days, which task had the most task.nudged events, and how many? Answer {\"tasks\": [task ids, more than one only if tied], \"n\": count}.",
+  "Q12": "In the same 30 days, how many failed verdicts did each reviewer record? Answer a JSON object {reviewer: n}, only reviewers with at least one."
+ }
+}

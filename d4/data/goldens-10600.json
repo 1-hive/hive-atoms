@@ -1,0 +1,101 @@
+{
+ "Q1": [
+  [
+   "t-2026-12-14-omega-collapse-s1-oa-arms",
+   "in_progress"
+  ],
+  [
+   "t-2026-12-16-mettadinc-wx-sym",
+   "in_progress"
+  ],
+  [
+   "t-2026-12-16-omega-collapse-d2-controller",
+   "in_review"
+  ],
+  [
+   "t-2026-12-16-omega-collapse-sensor-replay",
+   "in_review"
+  ],
+  [
+   "t-2026-12-17-omega-collapse-health-table",
+   "in_progress"
+  ]
+ ],
+ "Q2": [
+  "t-2026-12-16-omega-collapse-d2-controller",
+  "t-2026-12-16-omega-collapse-sensor-replay"
+ ],
+ "Q3": [
+  [
+   "t-2026-12-14-omega-collapse-s1-oa-arms",
+   "worker.protomegatron"
+  ],
+  [
+   "t-2026-12-16-mettadinc-wx-sym",
+   "worker.protomegabot2"
+  ],
+  [
+   "t-2026-12-17-omega-collapse-health-table",
+   "worker.protocosmopopos"
+  ]
+ ],
+ "Q4": {
+  "2026-11-24-wmtm-to-design": 0,
+  "2026-11-27-nsdt-fv": 0,
+  "2026-11-30-mettadinc-worked-examples": 1,
+  "2026-12-04-omega-collapse": 4,
+  "standing-cettapack": 0,
+  "standing-hive-ops": 0,
+  "standing-mettadinc": 0,
+  "standing-other": 0,
+  "standing-wmtm": 0
+ },
+ "Q5": [
+  "failed",
+  "failed",
+  "failed",
+  "failed",
+  "failed",
+  "failed",
+  "failed",
+  "failed",
+  "passed"
+ ],
+ "Q6": {
+  "worker.omegarunner": 1,
+  "worker.protocosmo": 9,
+  "worker.protocosmo2": 49,
+  "worker.protocosmopopos": 71,
+  "worker.protomegabot2": 41,
+  "worker.protomegatron": 44
+ },
+ "Q7": {
+  "reviewers": [
+   "reviewer.claude"
+  ],
+  "n": 320
+ },
+ "Q8": {
+  "worker.omegarunner": 1,
+  "worker.protocosmo2": 35,
+  "worker.protocosmopopos": 8,
+  "worker.protomegabot2": 7,
+  "worker.protomegatron": 17
+ },
+ "Q9": {
+  "other": 90,
+  "stuck": 167
+ },
+ "Q10": 0.39,
+ "Q11": {
+  "tasks": [
+   "t-2026-12-04-omega-collapse-s1-pilots-v2"
+  ],
+  "n": 74
+ },
+ "Q12": {
+  "reviewer.astra": 1,
+  "reviewer.claude": 106,
+  "reviewer.sol": 39
+ }
+}
